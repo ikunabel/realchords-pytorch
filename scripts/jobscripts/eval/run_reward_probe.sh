@@ -11,8 +11,8 @@
 #SBATCH --account=thes2192
 
 # Runs scripts/eval/reward_probe.py (journal/experiments/REWARD_PROBE.md) for both reward-model families:
-# the released Hooktheory ones (logs/huggingface/, vocabulary v1) and the 7-set ones gapt_7sets trained with
-# (configs/rl/gapt_7sets.yml, vocabulary v2). Extra arguments are passed to both runs.
+# the released Hooktheory ones (logs/huggingface/, vocabulary v1) and the 7-set ones the current 7-set GAPTs trained
+# with (configs/rl/gapt_loo_7sets.alpha=0.5.seed=42.yml, vocabulary v2). Extra arguments are passed to both runs.
 # Usage (from the repo root): sbatch scripts/jobscripts/eval/run_reward_probe.sh [--n_songs 200]
 
 source scripts/jobscripts/_common_env.sh

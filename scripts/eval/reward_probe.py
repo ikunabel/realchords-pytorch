@@ -7,7 +7,8 @@ edited chords with the reward models RL trains against; every comparison is pair
 Models (--family): contrastive, discriminative, rhythm-only contrastive, rhythm-only discriminative, 2 seeds each.
   hooktheory  the eight models the released ReaLchords was trained with (logs/huggingface/realchords/args.yml),
               vocabulary v1
-  7sets       the eight models gapt_7sets was trained with (configs/rl/gapt_7sets.yml, cluster paths), vocabulary v2
+  7sets       the eight models the current 7-set GAPTs were trained with (alpha sweep gapt_7sets.alpha=*, leave-one-out
+              gapt_loo_7sets.*; read from configs/rl/gapt_loo_7sets.alpha=0.5.seed=42.yml, cluster paths), vocabulary v2
 Score = exactly what RL receives (contrastive: cosine similarity of chord and melody embeddings; discriminative:
 P(real)). Vocabularies: journal/reference/TOKENIZERS.md, section 0.
 
@@ -92,7 +93,9 @@ if args.family == "hooktheory":
 else:
     import yaml
     VOCAB = REPO / "data/cache/chord_names_augmented.json"
-    cfg = yaml.safe_load(open(REPO / "configs/rl/gapt_7sets.yml"))
+    # The reward models of every current 7-set GAPT (alpha sweep gapt_7sets.alpha=*, leave-one-out gapt_loo_7sets.*);
+    # configs/rl/gapt_7sets.yml is the September run, whose reward checkpoints no longer exist.
+    cfg = yaml.safe_load(open(REPO / "configs/rl/gapt_loo_7sets.alpha=0.5.seed=42.yml"))
     keys = {"contrastive": "contrastive_reward_model_path", "discriminative": "discriminative_reward_model_path",
             "contrastive_rhythm": "contrastive_reward_rhythm_model_path",
             "discriminative_rhythm": "discriminative_reward_rhythm_model_path"}
