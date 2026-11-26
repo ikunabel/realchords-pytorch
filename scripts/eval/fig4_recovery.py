@@ -8,7 +8,8 @@ in the history, the song's melody fed frame by frame), three scenarios as in the
   perturbed   cold, and the melody transposed up a tritone (+6) from beat 17 (frame 64) to the end
 
 plus the test set (real chords with the real, unperturbed melody) as reference. Design (2026-11-25, with the user):
-the four local models, the paper's perturbation, 200 songs x 3 seeds, temperature 1.0.
+five models (the bundle's Online MLE, ReaLchords, GAPT; GAPT 7 datasets and the 7-set MLE it was initialised
+from, added 2026-11-27), the paper's perturbation, 200 songs x 3 seeds, temperature 1.0.
 
 Songs: Hooktheory test, 4/4 throughout, >= 128 frames, all chords in both vocabularies (so the old- and
 new-vocabulary models see the same songs), 200 drawn with --song_seed; segment = the song's first 128 frames.
@@ -40,7 +41,8 @@ REPO = Path(__file__).resolve().parents[1].parent
 sys.path[:0] = [str(REPO), str(REPO / "scripts" / "eval")]
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--models", nargs="+", default=["Online MLE", "ReaLchords", "GAPT", "GAPT 7 datasets"])
+ap.add_argument("--models", nargs="+", default=["Online MLE", "ReaLchords", "GAPT", "Online MLE 7 datasets",
+                                                      "GAPT 7 datasets"])
 ap.add_argument("--scenarios", nargs="+", default=["primed", "cold", "perturbed"])
 ap.add_argument("--n_songs", type=int, default=200)
 ap.add_argument("--song_seed", type=int, default=0)

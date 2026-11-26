@@ -144,6 +144,15 @@ OPTIONAL_MODEL_PATHS = {
         "gapt_loo_7sets.alpha=0.5.seed=42",
         "actor.pth",
     ),
+    # The online MLE that GAPT 7 datasets was initialised from
+    # (decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae, step 9000), same vocabulary:
+    # the Lightning checkpoint's weights as a plain state dict (prefix
+    # "model._orig_mod." stripped, nothing else changed), with its training args.yml
+    "Online MLE 7 datasets": os.path.join(
+        REALJAM_CHECKPOINT_DIR,
+        "mle_7sets_s42",
+        "step=9000.ckpt",
+    ),
     # Online MLE trained on WJD + FiloBass only: its "melody" lane is a walking
     # bass line, so it expects a bass line where the other models expect a tune
     "WJD+FiloBass MLE (bass input)": os.path.join(
