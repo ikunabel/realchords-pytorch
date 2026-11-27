@@ -4,7 +4,7 @@ chord they did not choose?
 
 Setup as Fig. 4's cold start (scripts/eval/fig4_recovery.py): Hooktheory test songs (4/4, >= 128 frames, chords in both
 vocabularies), the song's first 128 frames, the model's own chords free-running against the real melody, temperature
-1.0, valid continuations only. At beat 17 (frame --at = 64) one intervention:
+1.0, valid continuations only (--prime 32: the first 8 beats forced to the real chords, as Fig. 4a). At beat 17 (frame --at = 64) one intervention:
 
   none       no intervention (the reference; = Fig. 4 cold)
   real       the song's own chord at that frame, forced as an onset and held for one beat (control)
@@ -45,6 +45,7 @@ ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1])
 ap.add_argument("--temperature", type=float, default=1.0)
 ap.add_argument("--frames", type=int, default=128)
 ap.add_argument("--at", type=int, default=64, help="intervention frame (beat 17)")
+ap.add_argument("--prime", type=int, default=0, help="force the real chords for the first N frames (32 = Fig. 4a); 0 = cold start")
 ap.add_argument("--batch", type=int, default=50)
 ap.add_argument("--out_dir", default=str(REPO / "logs/eval/intervention_pilot"))
 args = ap.parse_args()
@@ -171,7 +172,7 @@ for label in args.models:
             for b in range(0, len(urls), args.batch):
                 us = urls[b:b + args.batch]
                 chunk = real[b:b + args.batch]
-                force = {}
+                force = {k: chunk[:, 1 + 2 * k].clone() for k in range(args.prime)}
                 if cond in ("real", "related", "unrelated"):
                     names = [imposed[u][cond] for u in us]
                     force[args.at] = torch.tensor([on_of(n) for n in names])
