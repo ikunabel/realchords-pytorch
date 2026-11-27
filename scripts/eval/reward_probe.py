@@ -67,7 +67,9 @@ from realchords.utils.experiment_utils import DATASET_CACHE_DIRS  # noqa: E402
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--n_songs", type=int, default=200)
 ap.add_argument("--song_seed", type=int, default=0)
-ap.add_argument("--frames", type=int, default=128)
+ap.add_argument("--frames", type=int, default=256,
+                help="256 = the reward models' training length and RL's rollout length; at 128 the discriminative "
+                     "models are off-distribution (rhythm-discriminative P(real) about 0 on real songs, 2026-11-27)")
 ap.add_argument("--batch", type=int, default=64)
 ap.add_argument("--threads", type=int, default=8)
 ap.add_argument("--parts", nargs="+", default=["A", "B"])
