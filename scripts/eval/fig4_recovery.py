@@ -180,9 +180,11 @@ def free_run_batch(model, tk, real, prime, gen):
     hold_lo = tk.chord_hold_token_range[0]
     shift = on_lo - hold_lo
     B = real.shape[0]
+    dev = next(model.parameters()).device  # the model's device; sampling stays on the CPU generator `gen`
+    real = real.to(dev)
     seq = real[:, :1].clone()  # BOS
-    current = torch.full((B,), -1, dtype=torch.long)
-    chords = torch.zeros((B, args.frames), dtype=torch.long)
+    current = torch.full((B,), -1, dtype=torch.long, device=dev)
+    chords = torch.zeros((B, args.frames), dtype=torch.long, device=dev)
     with torch.no_grad():
         logits, cache = model.net(seq, return_intermediates=True)
         for k in range(args.frames):
@@ -193,7 +195,7 @@ def free_run_batch(model, tk, real, prime, gen):
             rows = (current >= 0).nonzero().flatten()
             allowed[rows, current[rows] - shift] = True
             lg[~allowed] = float("-inf")
-            tok = torch.multinomial(F.softmax(lg, dim=-1), 1, generator=gen).flatten()
+            tok = torch.multinomial(F.softmax(lg, dim=-1).cpu(), 1, generator=gen).flatten().to(dev)
             if k < prime:
                 tok = real[:, 1 + 2 * k].clone()
             is_on = (tok >= on_lo) & (tok <= on_hi)
@@ -202,7 +204,7 @@ def free_run_batch(model, tk, real, prime, gen):
             seq = torch.cat([seq, tok[:, None], real[:, 2 + 2 * k:3 + 2 * k]], dim=1)
             _, cache = model.net(seq[:, :-1], return_intermediates=True, cache=cache)
             logits, cache = model.net(seq, return_intermediates=True, cache=cache)
-    return chords
+    return chords.cpu()
 
 
 per_model_songs = {m: songs_for(m) for m in args.models}
