@@ -22,6 +22,9 @@ Windows are the replicates, so the intervals are about these trained models on n
 retraining in general (2 seeds per reward type). Raw scores: reward_judgement_scores.npz.
 
 Usage (GPU): sbatch scripts/jobscripts/eval/run_reward_judgement.sh
+    256-frame windows (2026-11-27): ... run_reward_judgement.sh --n 100000 --frames 256 \
+        --out logs/custom_eval/reward_judgement_frames256.json   (scores: reward_judgement_frames256_scores.npz)
+    Only windows without padding in the first --frames frames are used, so 256 keeps only full 16-bar windows.
 """
 from __future__ import annotations
 
@@ -55,7 +58,7 @@ MLE, GAPT = Path("logs/custom_eval/dataset_loo_new"), Path("logs/custom_eval/gap
 SEEDS = ["s42", "s43", "s44"]
 CONFIG = "configs/rl/gapt_loo_7sets.alpha=0.5.seed=42.yml"
 SOURCES = ["real", "gen_mle", "gen_gapt"]
-FRAMES = 128
+FRAMES = 128  # set by --frames; 256 = the reward models' training length (journal/experiments/REWARD_PROBE.md)
 KINDS = ["contrastive", "discriminative", "contrastive_rhythm", "discriminative_rhythm"]
 _RHYTHM = {"contrastive_rhythm": (LitContrastiveRewardRhythm, ContrastiveRewardRhythmFn),
            "discriminative_rhythm": (LitDiscriminativeRewardRhythm, DiscriminativeRewardRhythmFn)}
@@ -157,7 +160,12 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", type=Path, default=Path("logs/custom_eval/reward_judgement.json"))
     ap.add_argument("--boot", type=int, default=2000)
+    ap.add_argument("--frames", type=int, default=128,
+                    help="window length scored; the discriminative reward models are trained on 256 and are "
+                         "off-distribution at 128 (REWARD_PROBE.md, 2026-11-27). 128 reproduces the 2026-11-14 run")
     args = ap.parse_args()
+    global FRAMES
+    FRAMES = args.frames
     rng = np.random.default_rng(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -176,7 +184,8 @@ def main() -> None:
                 print(f"  scored {family}/{kind}/{i}", flush=True)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(args.out.with_name("reward_judgement_scores.npz"),
+    scores_name = "reward_judgement_scores.npz" if args.frames == 128 else f"{args.out.stem}_scores.npz"
+    np.savez(args.out.with_name(scores_name),
              **{"|".join(map(str, k)): v for k, v in scores.items()})
 
     def z_scores(f, kind, i, c):
