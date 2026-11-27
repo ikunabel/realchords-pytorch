@@ -35,7 +35,8 @@ Part B, position profile: one extra change at each of the 16 positions of a bar 
 position, among bars where that frame holds a chord), as a re-strike and as a change to the song chord containing
 the sounding melody note (if any). Mean score change per position.
 
-    python scripts/eval/reward_probe.py [--family hooktheory|7sets] [--n_songs 200] [--device cuda]
+    python scripts/eval/reward_probe.py [--family hooktheory|7sets] [--dataset hooktheory] [--n_songs 200] [--device cuda]
+    (--n_songs 0 / --b_songs 0: all eligible songs)
 """
 import argparse
 import json
@@ -65,7 +66,7 @@ from realchords.utils.eval_utils import _note_in_chord_pair  # noqa: E402
 from realchords.utils.experiment_utils import DATASET_CACHE_DIRS  # noqa: E402
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--n_songs", type=int, default=200)
+ap.add_argument("--n_songs", type=int, default=200, help="0 = all eligible songs")
 ap.add_argument("--song_seed", type=int, default=0)
 ap.add_argument("--frames", type=int, default=256,
                 help="256 = the reward models' training length and RL's rollout length; at 128 the discriminative "
@@ -73,7 +74,9 @@ ap.add_argument("--frames", type=int, default=256,
 ap.add_argument("--batch", type=int, default=64)
 ap.add_argument("--threads", type=int, default=8)
 ap.add_argument("--parts", nargs="+", default=["A", "B"])
-ap.add_argument("--b_songs", type=int, default=100, help="part B on the first n songs (cost)")
+ap.add_argument("--b_songs", type=int, default=100, help="part B on the first n songs (cost); 0 = all")
+ap.add_argument("--dataset", nargs="+", default=["hooktheory"],
+                help="test split(s) to probe; several corpora are pooled into one song set")
 ap.add_argument("--family", choices=["hooktheory", "7sets"], default="hooktheory")
 ap.add_argument("--kinds", nargs="+", default=["contrastive", "discriminative", "contrastive_rhythm",
                                                 "discriminative_rhythm"])
@@ -151,31 +154,34 @@ def score(fn, seqs):
 # --------------------------------------------------------------------------- songs
 
 def load_songs():
-    ds = HooktheoryDataset(cache_dir=DATASET_CACHE_DIRS["hooktheory"], split="test", model_type="decoder_only",
-                           model_part="chord", max_len=512, data_augmentation=False, load_augmented_chord_names=True,
-                           chord_names_path=str(VOCAB))
-    assert ds.tokenizer.name_to_id == tk.name_to_id
-    keep = []
-    for item in ds.data:
-        meters = {(m.get("beats_per_bar"), m.get("beat_unit")) for m in item["annotations"].get("meters") or []}
-        if meters == {(4, 4)}:
-            keep.append(item)
-    ds.data = keep
-    ds.random_crop = lambda melody, chord, idx=0: (melody[:ds.max_len_per_part], chord[:ds.max_len_per_part])
     songs = {}
-    for i in range(len(ds)):
-        try:
-            it = ds[i]
-        except KeyError:  # a chord missing from the vocabulary
-            continue
-        t = it["targets"]
-        c = t[1::2]
-        if int(((c != tk.pad_token) & (c != tk.eos_token)).sum()) >= args.frames:
-            songs[it["song_url"]] = t[:1 + 2 * args.frames].clone()
+    for corpus in args.dataset:
+        ds = HooktheoryDataset(cache_dir=DATASET_CACHE_DIRS[corpus], split="test", model_type="decoder_only",
+                               model_part="chord", max_len=512, data_augmentation=False, load_augmented_chord_names=True,
+                               chord_names_path=str(VOCAB))
+        assert ds.tokenizer.name_to_id == tk.name_to_id
+        keep = []
+        for item in ds.data:
+            meters = {(m.get("beats_per_bar"), m.get("beat_unit")) for m in item["annotations"].get("meters") or []}
+            if meters == {(4, 4)}:
+                keep.append(item)
+        ds.data = keep
+        ds.random_crop = lambda melody, chord, idx=0, ds=ds: (melody[:ds.max_len_per_part], chord[:ds.max_len_per_part])
+        n0 = len(songs)
+        for i in range(len(ds)):
+            try:
+                it = ds[i]
+            except KeyError:  # a chord missing from the vocabulary
+                continue
+            t = it["targets"]
+            c = t[1::2]
+            if int(((c != tk.pad_token) & (c != tk.eos_token)).sum()) >= args.frames:
+                songs[f"{corpus}:{it['song_url']}"] = t[:1 + 2 * args.frames].clone()
+        print(f"{corpus}: {len(songs) - n0} eligible 4/4 test songs", flush=True)
     urls = sorted(songs)
     random.Random(args.song_seed).shuffle(urls)
-    urls = sorted(urls[:args.n_songs])
-    print(f"{len(songs)} eligible 4/4 test songs, using {len(urls)}", flush=True)
+    urls = sorted(urls[:args.n_songs] if args.n_songs > 0 else urls)
+    print(f"{'+'.join(args.dataset)}: {len(songs)} eligible 4/4 test songs, using {len(urls)}", flush=True)
     return urls, [songs[u] for u in urls]
 
 
@@ -350,7 +356,7 @@ def main():
             if o:
                 jobs[f"dose/{k}/original"], jobs[f"dose/{k}/follow"] = torch.stack(o), torch.stack(v)
     if "B" in args.parts:
-        pb = part_b(songs[:args.b_songs], rng)
+        pb = part_b(songs[:args.b_songs] if args.b_songs > 0 else songs, rng)
         res["B"] = {"n_per_position": [len(pb[q][3]) for q in range(FPBAR)]}
         print(f"Part B: songs per position {res['B']['n_per_position']}", flush=True)
         for q in range(FPBAR):
@@ -411,7 +417,8 @@ def main():
                      if "A/original" in scores[r]}
     res["table"] = table
     res["raw"] = {r: {k: v.tolist() for k, v in s.items()} for r, s in scores.items()}
-    path = out_dir / f"reward_probe_{args.family}_{stamp}.json"
+    path = out_dir / (f"reward_probe_{args.family}_{stamp}.json" if args.dataset == ["hooktheory"]
+                      else f"reward_probe_{args.family}_{'+'.join(args.dataset) if len(args.dataset) < 7 else 'all7'}_{stamp}.json")
     json.dump(res, open(path, "w"))
     print("wrote", path)
 
