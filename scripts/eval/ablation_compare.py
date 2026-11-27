@@ -8,7 +8,7 @@ Data: logs/custom_eval/gapt_loo_no_rhythmdisc/<corpus> (configs/custom_eval/gapt
 Per corpus and source, the metrics of scripts/eval/metric_validation_unpaired.py (note-in-chord, complexity, changes
 per bar, on-beat share, duration entropy, single-fifth share) with 95% bootstrap intervals over windows, plus the
 melody-density coupling (Spearman over windows between melody onsets per bar and chord changes per bar, as
-scripts/eval/melody_density_vs_changes.py). Decision rule fixed beforehand (user, 2026-11-27): a change counts as big if
+scripts/eval/melody_density_vs_changes.py), and the share of chord segments lasting 2/4/6/8/12/16 frames. Decision rule fixed beforehand (user, 2026-11-27): a change counts as big if
 the ablation lies outside the range of the three normal seeds; within it, seeds 43/44 are needed.
 
     python scripts/eval/ablation_compare.py [--root logs/custom_eval/gapt_loo_no_rhythmdisc]
@@ -63,6 +63,8 @@ def main():
             seq = d / ("gt.pt" if name == "real" else "preds.pt")
             _, ch, _ = rates(seq, n, tok, mel_on, ch_on, frames)
             out[name]["density_coupling"] = float(spearmanr(mdens[keep], ch[keep]).correlation)
+            h = w["dur_h"].sum(0)
+            out[name]["duration_share"] = {str(k): float(h[k] / h.sum()) for k in (2, 4, 6, 8, 12, 16)}
         verdict = {}
         for m in METRICS + ["density_coupling"]:
             v = lambda s: out[s][m][0] if m != "density_coupling" else out[s][m]
