@@ -1,0 +1,42 @@
+# GAPT leave-one-out grid with every variant trained on reward models of its own mixture
+# (journal/experiments/SHARED_REWARD_MODELS.md, 2026-11-27). Protocol, windows and labels of configs/custom_eval/gapt_loo/,
+# so the leave-one-out scripts can read this directory in place of logs/custom_eval/gapt_loo.
+base_model: /hpcwork/thes2192/realchords/logs/my_logs/decoder_only/decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae/step=9000.ckpt
+model:
+- 7sets_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=42/actor.pth
+- 7sets_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=43/actor.pth
+- 7sets_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=44/actor.pth
+- 7sets_no_hooktheory_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_hooktheory.alpha=0.5.seed=42/actor.pth
+- 7sets_no_hooktheory_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_hooktheory.alpha=0.5.seed=43/actor.pth
+- 7sets_no_hooktheory_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_hooktheory.alpha=0.5.seed=44/actor.pth
+- 7sets_no_pop909_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_pop909.alpha=0.5.seed=42/actor.pth
+- 7sets_no_pop909_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_pop909.alpha=0.5.seed=43/actor.pth
+- 7sets_no_pop909_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_pop909.alpha=0.5.seed=44/actor.pth
+- 7sets_no_emopia_plus_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_emopia_plus.alpha=0.5.seed=42/actor.pth
+- 7sets_no_emopia_plus_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_emopia_plus.alpha=0.5.seed=43/actor.pth
+- 7sets_no_emopia_plus_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_emopia_plus.alpha=0.5.seed=44/actor.pth
+- 7sets_no_nottingham_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_nottingham.alpha=0.5.seed=42/actor.pth
+- 7sets_no_nottingham_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_nottingham.alpha=0.5.seed=43/actor.pth
+- 7sets_no_nottingham_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_nottingham.alpha=0.5.seed=44/actor.pth
+- 7sets_no_wikifonia_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_wikifonia.alpha=0.5.seed=42/actor.pth
+- 7sets_no_wikifonia_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_wikifonia.alpha=0.5.seed=43/actor.pth
+- 7sets_no_wikifonia_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_wikifonia.alpha=0.5.seed=44/actor.pth
+- 7sets_no_chord_melody_dataset_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_chord_melody_dataset.alpha=0.5.seed=42/actor.pth
+- 7sets_no_chord_melody_dataset_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_chord_melody_dataset.alpha=0.5.seed=43/actor.pth
+- 7sets_no_chord_melody_dataset_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_chord_melody_dataset.alpha=0.5.seed=44/actor.pth
+- 7sets_no_jazzmus_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_jazzmus.alpha=0.5.seed=42/actor.pth
+- 7sets_no_jazzmus_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_jazzmus.alpha=0.5.seed=43/actor.pth
+- 7sets_no_jazzmus_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_7sets_no_jazzmus.alpha=0.5.seed=44/actor.pth
+- hooktheory_only_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_hooktheory_only.alpha=0.5.seed=42/actor.pth
+- hooktheory_only_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_hooktheory_only.alpha=0.5.seed=43/actor.pth
+- hooktheory_only_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_ownrewards_hooktheory_only.alpha=0.5.seed=44/actor.pth
+seed: 42
+dataset_name: wikifonia
+dataset_split: test
+save_dir: logs/custom_eval/gapt_loo_ownrewards_all/wikifonia
+batch_size: 64
+num_batches: -1
+midi_samples: 0
+clamp2_samples: 0
+cropped_max_len: 512
+all_windows: true
