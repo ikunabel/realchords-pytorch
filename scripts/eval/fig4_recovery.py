@@ -9,10 +9,11 @@ in the history, the song's melody fed frame by frame), three scenarios as in the
 
 plus the test set (real chords with the real, unperturbed melody) as reference. Design (2026-11-25, with the user):
 five models (the bundle's Online MLE, ReaLchords, GAPT; GAPT 7 datasets and the 7-set MLE it was initialised
-from, added 2026-11-27), the paper's perturbation, 200 songs x 3 seeds, temperature 1.0.
+from, added 2026-11-27), the paper's perturbation, 200 songs x 3 seeds, temperature 1.0. Since 2026-11-29 all
+eligible songs by default (--n_songs 0); --datasets pools several test splits (for the 7-set pair).
 
 Songs: Hooktheory test, 4/4 throughout, >= 128 frames, all chords in both vocabularies (so the old- and
-new-vocabulary models see the same songs), 200 drawn with --song_seed; segment = the song's first 128 frames.
+new-vocabulary models see the same songs), all of them or --n_songs drawn with --song_seed; segment = the song's first 128 frames.
 A song whose transposed melody would leave the tokenizer's pitch range is transposed down a tritone instead
 (same pitch classes; counted in the output). Sampling: at every frame the model's next-chord distribution at
 temperature T, restricted to valid continuations (any onset, silence, the hold of the chord sounding), as
@@ -22,7 +23,7 @@ Note-in-chord: realchords.utils.eval_utils (_note_in_chord_pair): a frame counts
 chord; per run and beat the mean over its counted frames; per beat the mean over runs, with a 95% interval
 (1.96 x standard error over runs).
 
-    python scripts/eval/fig4_recovery.py [--models ...] [--n_songs 200] [--seeds 0 1 2] [--temperature 1.0]
+    python scripts/eval/fig4_recovery.py [--models ...] [--n_songs 0 = all] [--datasets hooktheory ...] [--seeds 0 1 2] [--temperature 1.0]
     python scripts/eval/fig4_recovery.py --plot_only logs/eval/fig4_recovery/<run>.json
 """
 import argparse
@@ -44,7 +45,9 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("--models", nargs="+", default=["Online MLE", "ReaLchords", "GAPT", "Online MLE 7 datasets",
                                                       "GAPT 7 datasets"])
 ap.add_argument("--scenarios", nargs="+", default=["primed", "cold", "perturbed"])
-ap.add_argument("--n_songs", type=int, default=200)
+ap.add_argument("--n_songs", type=int, default=0, help="0 = all eligible songs (default since 2026-11-29; was 200)")
+ap.add_argument("--datasets", nargs="+", default=["hooktheory"],
+                help="test splits; several are pooled (song keys corpus:url)")
 ap.add_argument("--song_seed", type=int, default=0)
 ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
 ap.add_argument("--temperature", type=float, default=1.0)
@@ -100,7 +103,8 @@ def plot(res, path):
     axes[0].set_ylabel("note-in-chord")
     axes[0].set_ylim(0, 1)
     axes[-1].legend(loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=8)
-    fig.suptitle(f"ReaLchords Fig. 4 reproduction: {res['n_songs']} Hooktheory test songs x {len(res['seeds'])} seeds, "
+    fig.suptitle(f"ReaLchords Fig. 4 reproduction: {len(res['songs'])} test songs "
+                 f"({', '.join(res.get('datasets', ['hooktheory']))}) x {len(res['seeds'])} seeds, "
                  f"T {res['temperature']}")
     fig.tight_layout()
     fig.savefig(path, dpi=130, bbox_inches="tight")
@@ -116,9 +120,10 @@ import analyze_chord_onset_timing as A  # noqa: E402
 from realchords.utils.eval_utils import _note_in_chord_pair  # noqa: E402
 
 agent = A.agent_interface.Agent(compile=False, voicings_path=None)
-largs = types.SimpleNamespace(dataset_name="hooktheory", dataset_split="test", max_len=512, batch_size=1,
-                              frames_per_bar=16, only_4_4=True, common_vocab=True,
-                              chord_names_path=str(Path(A.REALJAM_CHECKPOINT_DIR) / "chord_names_augmented.json"))
+def loader_args(corpus):
+    return types.SimpleNamespace(dataset_name=corpus, dataset_split="test", max_len=512, batch_size=1,
+                                 frames_per_bar=16, only_4_4=True, common_vocab=True,
+                                 chord_names_path=str(Path(A.REALJAM_CHECKPOINT_DIR) / "chord_names_augmented.json"))
 
 
 def from_start(self, melody, chord, idx=0):
@@ -129,15 +134,17 @@ def from_start(self, melody, chord, idx=0):
 def songs_for(label):
     """{song_url: interleaved targets (BOS, c0, m0, ...)} with >= args.frames frames, in the model's vocabulary."""
     tk = agent.tokenizer_for(label)
-    ds = A.build_loader(largs, agent, label).dataset
-    ds.random_crop = types.MethodType(from_start, ds)
     out = {}
-    for i in range(len(ds)):
-        item = ds[i]
-        t = item["targets"]
-        c = t[1::2]
-        if int(((c != tk.pad_token) & (c != tk.eos_token)).sum()) >= args.frames:
-            out[item["song_url"]] = t[:1 + 2 * args.frames].clone()
+    for corpus in args.datasets:
+        ds = A.build_loader(loader_args(corpus), agent, label).dataset
+        ds.random_crop = types.MethodType(from_start, ds)
+        for i in range(len(ds)):
+            item = ds[i]
+            t = item["targets"]
+            c = t[1::2]
+            if int(((c != tk.pad_token) & (c != tk.eos_token)).sum()) >= args.frames:
+                key = item["song_url"] if len(args.datasets) == 1 else f"{corpus}:{item['song_url']}"
+                out[key] = t[:1 + 2 * args.frames].clone()
     return out
 
 
@@ -210,7 +217,7 @@ def free_run_batch(model, tk, real, prime, gen):
 per_model_songs = {m: songs_for(m) for m in args.models}
 common = sorted(set.intersection(*(set(s) for s in per_model_songs.values())))
 random.Random(args.song_seed).shuffle(common)
-urls = sorted(common[:args.n_songs])
+urls = sorted(common[:args.n_songs] if args.n_songs > 0 else common)
 print(f"{len(common)} eligible songs in all models' datasets; using {len(urls)}", flush=True)
 
 ref_label = args.models[0]
