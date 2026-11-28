@@ -1,0 +1,20 @@
+# GAPT 7sets with the rhythm-discriminative reward at weight 1 (seeds 42-44), 0, 0.5, 0.25 (seed 42), one run
+# per corpus (journal/experiments/REWARD_PROBE.md, 2026-11-28). Protocol and windows of configs/custom_eval/gapt_loo/.
+base_model: /hpcwork/thes2192/realchords/logs/my_logs/decoder_only/decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae/step=9000.ckpt
+model:
+- 7sets_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=42/actor.pth
+- 7sets_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=43/actor.pth
+- 7sets_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=44/actor.pth
+- no_rhythmdisc_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets_no_rhythmdisc.alpha=0.5.seed=42/actor.pth
+- rhythmdisc_w0p5_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets_rhythmdisc_w0p5.alpha=0.5.seed=42/actor.pth
+- rhythmdisc_w0p25_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets_rhythmdisc_w0p25.alpha=0.5.seed=42/actor.pth
+seed: 42
+dataset_name: wikifonia
+dataset_split: test
+save_dir: logs/custom_eval/gapt_loo_rhythmdisc_weights/wikifonia
+batch_size: 64
+num_batches: -1
+midi_samples: 0
+clamp2_samples: 0
+cropped_max_len: 512
+all_windows: true
