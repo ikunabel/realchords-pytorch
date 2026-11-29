@@ -476,9 +476,11 @@ class ExperienceMaker(NaiveExperienceMaker):
         # calculate return and advantages
         for experience in experiences:
             num_actions = experience.info["num_actions"]
+            # With use_kl_loss the KL to the reference enters the actor loss (rl_trainer.py), so it is not also
+            # added to the reward (2026-11-29; before, both used kl_ctl.value -- no run had use_kl_loss on).
             reward = postprocess_reward(
                 experience.info["reward"],
-                self.kl_ctl.value,
+                0.0 if getattr(args, "use_kl_loss", False) else self.kl_ctl.value,
                 experience.kl,
                 action_mask=experience.action_mask,
                 num_actions=num_actions,
@@ -619,7 +621,7 @@ class ExperienceMaker(NaiveExperienceMaker):
                 action_log_probs,
                 base_action_log_probs,
                 action_mask=action_mask,
-                use_kl_estimator_k3=self.strategy.args.kl_estimator,
+                kl_estimator=self.strategy.args.kl_estimator,
             )
 
         info = {

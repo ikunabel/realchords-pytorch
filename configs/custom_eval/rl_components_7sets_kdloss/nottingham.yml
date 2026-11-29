@@ -1,0 +1,19 @@
+# KD as a loss (option B, coefficients 0.1 / 1.0) vs KD as a reward (kd_only), the 7-set MLE and GAPT seed 42
+# (journal/experiments/RL_COMPONENTS_7SETS.md, 2026-11-29). Protocol of configs/custom_eval/gapt_loo/.
+base_model: /hpcwork/thes2192/realchords/logs/my_logs/decoder_only/decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae/step=9000.ckpt
+model:
+- mle_s42=base
+- gapt_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=42/actor.pth
+- kd_only_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_only.alpha=0.5.seed=42/actor.pth
+- kd_loss_b0p1_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_loss_b0p1.alpha=0.5.seed=42/actor.pth
+- kd_loss_b1p0_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_loss_b1p0.alpha=0.5.seed=42/actor.pth
+seed: 42
+dataset_name: nottingham
+dataset_split: test
+save_dir: logs/custom_eval/rl_components_7sets_kdloss/nottingham
+batch_size: 64
+num_batches: -1
+midi_samples: 0
+clamp2_samples: 0
+cropped_max_len: 512
+all_windows: true
