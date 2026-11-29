@@ -1,0 +1,11 @@
+# KD only: no coherence reward (all four weights 0); KL to the offline teacher + penalties.
+# Otherwise identical to realchords_7sets.alpha=0.5.seed=42.yml (journal/experiments/RL_COMPONENTS_7SETS.md, 2026-11-29).
+# Run with scripts/jobscripts/train_variants/rl/submit_rl.sh.
+
+$include:
+  - configs/rl/realchords_7sets.alpha=0.5.seed=42.yml
+
+contrastive_reward_weight: 0.0
+discriminative_reward_weight: 0.0
+contrastive_reward_rhythm_weight: 0.0
+discriminative_reward_rhythm_weight: 0.0

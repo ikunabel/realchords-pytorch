@@ -99,26 +99,43 @@ def main(args, save_dir: str = "", num_steps: int = 1000):
     strategy.print(actor)
     strategy.print(critic)
 
-    # load weights for reference actor
-    anchor_model, _, _ = load_lit_model(
-        model_path=args.anchor_model_path,
-        lit_module_cls=LitEncoderDecoder,
-        batch_size=args.rollout_batch_size,
-        compile=False,
-        # Disable dropout in RL fine-tuning
-        override_args={
-            "EncoderDecoderTransformer.dropout": 0.0,
-            **args.lit_module_override_args,
-        },
-    )
-    anchor_model = prepare_model_for_deepspeed(anchor_model, target_dtype)
-    initial_model = EncoderDecoderOfflineAnchor(
-        anchor_model,
-        bos_token_id=tokenizer.bos_token,
-        eos_token_id=tokenizer.eos_token,
-        pad_token_id=tokenizer.pad_token,
-        max_seq_len=model.max_seq_len // 2 + 1,  # doesn't matter
-    )
+    # Reference model for the KL term. anchor_type "offline" (default): the encoder-decoder teacher that sees the
+    # whole melody (ReaLchords' distillation). "online": a frozen copy of the policy's own initialisation (the
+    # online MLE), i.e. a plain KL leash as in the ReaLchords paper's C / D / C+D ablations
+    # (journal/experiments/RL_COMPONENTS_7SETS.md, 2026-11-29).
+    anchor_type = args.get("anchor_type", "offline")
+    if anchor_type not in ("offline", "online"):
+        raise ValueError(f"anchor_type must be 'offline' or 'online', got {anchor_type!r}")
+    if anchor_type == "online":
+        initial_model = DecoderSingleAgentActor(
+            deepcopy(model),
+            tokenizer=tokenizer,
+            model_part=args.model_part,
+            max_seq_len=model.max_seq_len - 2,
+        )
+        initial_model.eval()
+        for p in initial_model.parameters():
+            p.requires_grad_(False)
+    else:
+        anchor_model, _, _ = load_lit_model(
+            model_path=args.anchor_model_path,
+            lit_module_cls=LitEncoderDecoder,
+            batch_size=args.rollout_batch_size,
+            compile=False,
+            # Disable dropout in RL fine-tuning
+            override_args={
+                "EncoderDecoderTransformer.dropout": 0.0,
+                **args.lit_module_override_args,
+            },
+        )
+        anchor_model = prepare_model_for_deepspeed(anchor_model, target_dtype)
+        initial_model = EncoderDecoderOfflineAnchor(
+            anchor_model,
+            bos_token_id=tokenizer.bos_token,
+            eos_token_id=tokenizer.eos_token,
+            pad_token_id=tokenizer.pad_token,
+            max_seq_len=model.max_seq_len // 2 + 1,  # doesn't matter
+        )
 
     # configure optimizer
     actor_optim = strategy.create_optimizer(
