@@ -11,6 +11,11 @@ chords as (root, pitch-class set) from the evaluation's chords_per_frame.pt as i
   tps_step    mean key-free Lerdahl chord distance between consecutive chords: j (root distance on the circle of
               fifths, 0-6) + k (pitch classes in the second chord's basic space not in the first's, summed over the
               levels root / root+fifth / chord tones). Lerdahl's region term i needs a key and is left out.
+  plr_*       neo-Riemannian path length on the Tonnetz lattice: fewest P/L/R flips between consecutive triads (C -> Am
+              1, C -> G 2, C -> Dm 3, C -> F# 4; scripts/eval/tonnetz_helpers.py). Chords reduced to their triad (7ths
+              and added notes dropped: C7 -> C, Am7 -> Am); sus, diminished, augmented and power chords are unplaced and
+              break the path (share reported). Distribution of steps as shares: plr1 (a single flip, two common
+              tones: P, L, R), plr2 (two flips, mostly fifth moves C -> G / F), plr3p (three or more); and the mean.
   tc_spread   per 16-bar window, the mean distance of its chords' tonal centroids (duration-weighted) from the window's
               mean centroid: how far the harmony wanders around its own centre; mean over windows
 Same data, windows and bootstrap as metric_validation_unpaired.py (real chords and GAPT / MLE 7sets seeds 42-44;
@@ -35,11 +40,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "custom_eval"))
 from fifths_motion import fifths_steps  # noqa: E402
 from metric_validation_paired import load  # noqa: E402
+from tonnetz_helpers import plr_distance  # noqa: E402
 
 CORPORA = ["hooktheory", "pop909", "emopia_plus", "nottingham", "wikifonia", "chord_melody_dataset", "jazzmus"]
 GAPT, MLE = Path("logs/custom_eval/gapt_loo"), Path("logs/custom_eval/dataset_loo_new")
 SEEDS = ["s42", "s43", "s44"]
-NEW = ["tc_step", "tps_step", "tc_spread"]
+NEW = ["tc_step", "tps_step", "tc_spread", "plr_mean", "plr1", "plr2", "plr3p", "triad_coverage"]
 OLD_JSON = Path("logs/eval/metric_validation/unpaired.json")
 OLD = ["note_in_chord", "complexity", "changes_per_bar", "on_beat_share", "duration_entropy", "fifth_share"]
 
@@ -70,9 +76,20 @@ def tps(a, b) -> int:
     return j + k
 
 
+def triad_of(root: int, mask: int):
+    """(root, 'M'|'m') from the pitch-class set; None for sus / dim / aug / power chords."""
+    has = lambda k: bool((mask >> ((root + k) % 12)) & 1)  # noqa: E731
+    if has(4) == has(3):
+        return None
+    if not has(7) and (has(6) or has(8)):
+        return None
+    return (root, "M" if has(4) else "m")
+
+
 def per_window(d: Path, n: int) -> dict:
     ch = load(d / "chords_per_frame.pt", n)
-    out = {k: np.zeros(n) for k in ("tc_sum", "tps_sum", "moves", "spread")}
+    out = {k: np.zeros(n) for k in ("tc_sum", "tps_sum", "moves", "spread", "plr_sum", "plr_n", "plr1", "plr2",
+                                     "plr3p", "ev", "ev_triad")}
     out["spread_ok"] = np.zeros(n, bool)
     for i in range(n):
         v = ch["valid"][i]
@@ -90,6 +107,21 @@ def per_window(d: Path, n: int) -> dict:
         out["tc_sum"][i] = sum(np.linalg.norm(cents[k + 1] - cents[k]) for k in range(len(ev) - 1))
         out["tps_sum"][i] = sum(tps(ev[k], ev[k + 1]) for k in range(len(ev) - 1))
         out["moves"][i] = len(ev) - 1
+        tri = [triad_of(a, b) for a, b in ev]
+        out["ev"][i], out["ev_triad"][i] = len(ev), sum(t is not None for t in tri)
+        tev = []
+        for t in tri:  # triad path: unplaced chords break it, repeated triads (C -> C7) are not a move
+            if t is None:
+                tev.append(None)
+            elif not tev or tev[-1] != t:
+                tev.append(t)
+        for a, b in zip(tev, tev[1:]):
+            if a is None or b is None:
+                continue
+            dd = plr_distance(a, b)
+            out["plr_sum"][i] += dd
+            out["plr_n"][i] += 1
+            out["plr1" if dd == 1 else "plr2" if dd == 2 else "plr3p"][i] += 1
         w = np.asarray(dur, float)
         mu = (cents * w[:, None]).sum(0) / w.sum()
         out["spread"][i] = float((np.linalg.norm(cents - mu, axis=1) * w).sum() / w.sum())
@@ -102,7 +134,12 @@ def values(w: dict, idx: np.ndarray) -> dict:
     ok = idx[w["spread_ok"][idx]]
     return {"tc_step": w["tc_sum"][idx].sum() / mv if mv else np.nan,
             "tps_step": w["tps_sum"][idx].sum() / mv if mv else np.nan,
-            "tc_spread": float(w["spread"][ok].mean()) if len(ok) else np.nan}
+            "tc_spread": float(w["spread"][ok].mean()) if len(ok) else np.nan,
+            "plr_mean": w["plr_sum"][idx].sum() / w["plr_n"][idx].sum(),
+            "plr1": w["plr1"][idx].sum() / w["plr_n"][idx].sum(),
+            "plr2": w["plr2"][idx].sum() / w["plr_n"][idx].sum(),
+            "plr3p": w["plr3p"][idx].sum() / w["plr_n"][idx].sum(),
+            "triad_coverage": w["ev_triad"][idx].sum() / w["ev"][idx].sum()}
 
 
 def separated(iv):
