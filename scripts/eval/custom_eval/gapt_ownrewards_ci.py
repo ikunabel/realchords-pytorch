@@ -92,7 +92,7 @@ def per_window(d: Path, preds_path: Path, i2n, events, pads, kept: np.ndarray, b
     out["step_h"] = np.zeros((n, 7))
     out["bar_h"] = np.zeros((n, 5))
     for r, row in enumerate(seqs[:n]):
-        ev = pm.chord_events(pm.chord_lane(row), i2n, quality="full")
+        ev = pm.chord_events(pm.chord_lane(row), i2n)  # interval-set events (the former quality="full", now the only mode)
         for a, b in zip(ev, ev[1:]):
             out["step_h"][r, fifths_steps((b[0] - a[0]) % 12)] += 1
         if bar_ok and kept[r]:
