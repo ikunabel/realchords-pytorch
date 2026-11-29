@@ -1,0 +1,4 @@
+sequence (2, 513), action mask (2, 512), first 8 [1, 0, 1, 0, 1, 0, 1, 0], true at even (chord) positions 352, at odd (melody) positions 0
+full KL per position: chord 0.253, melody (unmasked; teacher has no prediction there) 8.185, masked at melody positions 0.000
+masked mean as logged (train/kl): 0.253
+entropy: chord positions 0.404, melody positions 0.547; the bonus uses masked_mean(entropy, action_mask) -> chord only
