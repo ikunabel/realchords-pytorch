@@ -18,6 +18,8 @@ Per corpus, family and metric (mean over seeds 42-44 of each group's distance fr
 Writes logs/custom_eval/gapt_ownrewards_grid.json (+ the printed tables in gapt_ownrewards_grid.log via tee).
 
     python scripts/eval/custom_eval/gapt_ownrewards_grid.py | tee logs/custom_eval/gapt_ownrewards_grid.log
+    python scripts/eval/custom_eval/gapt_ownrewards_grid.py --per_seed_out logs/custom_eval/gapt_ownrewards_grid_per_seed.json
+        (per-seed distances on all windows, to compare own - shared with the seed-to-seed spread)
 """
 from __future__ import annotations
 
@@ -50,7 +52,10 @@ def main() -> None:
     ap.add_argument("--boot", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", type=Path, default=Path("logs/custom_eval/gapt_ownrewards_grid.json"))
+    ap.add_argument("--per_seed_out", type=Path, default=None,
+                    help="only write per-seed distances on all windows (no bootstrap) to this JSON and exit")
     args = ap.parse_args()
+    per_seed_res = {}
     rng = np.random.default_rng(args.seed)
     res = {"boot": args.boot, "corpora": {}}
     for c in CORPORA:
@@ -78,6 +83,13 @@ def main() -> None:
         for f in FAMILIES:
             win[f"shared:{f}"] = {s: load(args.shared_root, f"{f}_{s}") for s in SEEDS}
             win[f"own:{f}"] = {s: load(args.own_root, f"{f}_{s}") for s in SEEDS}
+
+        if args.per_seed_out is not None:
+            g = raw(gt, np.arange(n))
+            per_seed_res[c] = {grp: {k: [distances(raw(w[s], np.arange(n)), g, bar_ok)[k] for s in SEEDS] for k in METRICS}
+                               for grp, w in win.items()}
+            print(c, "per-seed done", flush=True)
+            continue
 
         def dist(idx):
             g = raw(gt, idx)
@@ -113,6 +125,10 @@ def main() -> None:
             print(f"  damage on held-out {c} ({f}): " + "  ".join(
                 f"{k[:14]} {d['shared'][k]['estimate']:+.3f} -> {d['own'][k]['estimate']:+.3f}" for k in METRICS),
                 flush=True)
+    if args.per_seed_out is not None:
+        args.per_seed_out.write_text(json.dumps(per_seed_res, indent=1))
+        print(f"wrote {args.per_seed_out}")
+        return
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(res, indent=1))
     print(f"\nwrote {args.out}")
