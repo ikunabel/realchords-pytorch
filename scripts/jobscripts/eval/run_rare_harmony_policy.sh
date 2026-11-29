@@ -16,4 +16,4 @@
 
 source scripts/jobscripts/_common_env.sh
 
-srun python scripts/eval/reward_rare_harmony_policy.py "$@"
+srun python scripts/eval/rare_harmony_policy.py "$@"
