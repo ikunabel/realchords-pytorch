@@ -12,6 +12,9 @@ scripts/eval/melody_density_vs_changes.py), and the share of chord segments last
 the ablation lies outside the range of the three normal seeds; within it, seeds 43/44 are needed.
 
     python scripts/eval/ablation_compare.py [--root logs/custom_eval/gapt_loo_no_rhythmdisc]
+    python scripts/eval/ablation_compare.py --root logs/custom_eval/gapt_loo_rhythmdisc_weights \
+        --abl no_rhythmdisc_s42 rhythmdisc_w0p5_s42 rhythmdisc_w0p25_s42 \
+        --out logs/eval/reward_probe/rhythmdisc_weights.json      (Q5 reweighting, 2026-11-29)
 """
 import argparse
 import json
@@ -38,6 +41,7 @@ def main():
     ap.add_argument("--root", type=Path, default=Path("logs/custom_eval/gapt_loo_no_rhythmdisc"))
     ap.add_argument("--boot", type=int, default=1000)
     ap.add_argument("--out", type=Path, default=Path("logs/eval/reward_probe/ablation_no_rhythmdisc.json"))
+    ap.add_argument("--abl", nargs="+", default=[ABL], help="variant model dirs compared with the normal seeds")
     a = ap.parse_args()
     rng = np.random.default_rng(0)
     res = {}
@@ -46,7 +50,7 @@ def main():
         n = len(torch.load(base / "gt" / "chords_per_frame.pt", weights_only=False)["symbols"])
         draws = [rng.integers(0, n, n) for _ in range(a.boot)]
         srcs = {"real": base / "gt"}
-        srcs.update({s: base / "models" / s for s in NORMAL + [ABL]})
+        srcs.update({s: base / "models" / s for s in NORMAL + a.abl})
         tok = HooktheoryTokenizer(chord_names=json.load(open(base / "chord_names_augmented.json")))
         mel_on = torch.tensor([i for k, i in tok.name_to_id.items() if k.startswith("NOTE_ON_")])
         ch_on = torch.tensor([i for k, i in tok.name_to_id.items() if k.startswith("CHORD_ON_")])
@@ -65,18 +69,26 @@ def main():
             out[name]["density_coupling"] = float(spearmanr(mdens[keep], ch[keep]).correlation)
             h = w["dur_h"].sum(0)
             out[name]["duration_share"] = {str(k): float(h[k] / h.sum()) for k in (2, 4, 6, 8, 12, 16)}
-        verdict = {}
-        for m in METRICS + ["density_coupling"]:
-            v = lambda s: out[s][m][0] if m != "density_coupling" else out[s][m]
-            lo, hi = min(v(s) for s in NORMAL), max(v(s) for s in NORMAL)
-            verdict[m] = {"normal_range": [lo, hi], "ablation": v(ABL), "real": v("real"),
-                          "outside_seed_range": bool(v(ABL) < lo or v(ABL) > hi)}
-        out["verdict"] = verdict
+        out["verdict"] = {}
+        for ab in a.abl:
+            verdict = {}
+            for m in METRICS + ["density_coupling"]:
+                v = lambda s: out[s][m][0] if m != "density_coupling" else out[s][m]  # noqa: E731
+                lo, hi = min(v(s) for s in NORMAL), max(v(s) for s in NORMAL)
+                verdict[m] = {"normal_range": [lo, hi], "ablation": v(ab), "real": v("real"),
+                              "outside_seed_range": bool(v(ab) < lo or v(ab) > hi)}
+            out["verdict"][ab] = verdict
+        if a.abl == [ABL]:  # keep the original output layout
+            out["verdict"] = out["verdict"][ABL]
         res[c] = out
         print(f"\n{c} ({n} windows)")
-        for m, r in verdict.items():
-            print(f"  {m:<18} real {r['real']:.3f}  normal {r['normal_range'][0]:.3f}-{r['normal_range'][1]:.3f}  "
-                  f"ablation {r['ablation']:.3f}  {'OUTSIDE' if r['outside_seed_range'] else 'within'}", flush=True)
+        for m in METRICS + ["density_coupling"]:
+            r = (out["verdict"] if a.abl == [ABL] else out["verdict"][a.abl[0]])[m]
+            vals = "  ".join(f"{ab} {(out['verdict'] if a.abl == [ABL] else out['verdict'][ab])[m]['ablation']:.3f}"
+                             f"{'*' if (out['verdict'] if a.abl == [ABL] else out['verdict'][ab])[m]['outside_seed_range'] else ''}"
+                             for ab in a.abl)
+            print(f"  {m:<18} real {r['real']:.3f}  normal {r['normal_range'][0]:.3f}-{r['normal_range'][1]:.3f}  {vals}"
+                  "   (* outside the normal seeds' range)", flush=True)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(res, indent=1))
     print("wrote", a.out)
