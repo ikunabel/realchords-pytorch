@@ -15,6 +15,9 @@ the ablation lies outside the range of the three normal seeds; within it, seeds 
     python scripts/eval/ablation_compare.py --root logs/custom_eval/gapt_loo_rhythmdisc_weights \
         --abl no_rhythmdisc_s42 rhythmdisc_w0p5_s42 rhythmdisc_w0p25_s42 \
         --out logs/eval/reward_probe/rhythmdisc_weights.json      (Q5 reweighting, 2026-11-29)
+    python scripts/eval/ablation_compare.py --root logs/custom_eval/rl_components_7sets --normal gapt_s42 gapt_s43 gapt_s44 \
+        --abl mle_s42 kd_only_s42 rewards_only_s42 kd_harmony_s42 kd_rhythm_s42 realchords_s42 \
+        --out logs/eval/rl_components/rl_components.json          (Q3 RL components, 2026-11-30)
 """
 import argparse
 import json
@@ -42,7 +45,9 @@ def main():
     ap.add_argument("--boot", type=int, default=1000)
     ap.add_argument("--out", type=Path, default=Path("logs/eval/reward_probe/ablation_no_rhythmdisc.json"))
     ap.add_argument("--abl", nargs="+", default=[ABL], help="variant model dirs compared with the normal seeds")
+    ap.add_argument("--normal", nargs="+", default=NORMAL, help="reference model dirs whose range is the seed range")
     a = ap.parse_args()
+    normal = a.normal
     rng = np.random.default_rng(0)
     res = {}
     for c in CORPORA:
@@ -50,7 +55,7 @@ def main():
         n = len(torch.load(base / "gt" / "chords_per_frame.pt", weights_only=False)["symbols"])
         draws = [rng.integers(0, n, n) for _ in range(a.boot)]
         srcs = {"real": base / "gt"}
-        srcs.update({s: base / "models" / s for s in NORMAL + a.abl})
+        srcs.update({s: base / "models" / s for s in normal + a.abl})
         tok = HooktheoryTokenizer(chord_names=json.load(open(base / "chord_names_augmented.json")))
         mel_on = torch.tensor([i for k, i in tok.name_to_id.items() if k.startswith("NOTE_ON_")])
         ch_on = torch.tensor([i for k, i in tok.name_to_id.items() if k.startswith("CHORD_ON_")])
@@ -74,7 +79,7 @@ def main():
             verdict = {}
             for m in METRICS + ["density_coupling"]:
                 v = lambda s: out[s][m][0] if m != "density_coupling" else out[s][m]  # noqa: E731
-                lo, hi = min(v(s) for s in NORMAL), max(v(s) for s in NORMAL)
+                lo, hi = min(v(s) for s in normal), max(v(s) for s in normal)
                 verdict[m] = {"normal_range": [lo, hi], "ablation": v(ab), "real": v("real"),
                               "outside_seed_range": bool(v(ab) < lo or v(ab) > hi)}
             out["verdict"][ab] = verdict

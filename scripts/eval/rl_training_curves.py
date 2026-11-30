@@ -17,6 +17,8 @@ Output: JSON with the per-step arrays and first-50 / last-50 means; one figure p
 per term, 25-step running mean).
 
     python scripts/eval/rl_training_curves.py [--out logs/eval/rl_training_curves/curves.json] [--fig_dir DIR]
+    python scripts/eval/rl_training_curves.py --groups 7sets_components 7sets_kd_loss --fmt png \
+        --fig_dir journal/experiments/figures --out logs/eval/rl_components/training_curves.json   (Q3 / Q4)
 """
 import argparse
 import glob
@@ -38,8 +40,21 @@ GROUPS = {
               ("GAPT seed 43", "gapt_loo_7sets.alpha=0.5.seed=43"),
               ("GAPT seed 44", "gapt_loo_7sets.alpha=0.5.seed=44"),
               ("GAPT without rhythm-disc. (seed 42)", "gapt_loo_7sets_no_rhythmdisc.alpha=0.5.seed=42")],
+    # Q3 / Q4 (journal/experiments/RL_COMPONENTS_7SETS.md, 2026-11-30); not in the default run (--groups)
+    "7sets_components": [("GAPT seed 42", "gapt_loo_7sets.alpha=0.5.seed=42"),
+                         ("ReaLchords", "realchords_7sets.alpha=0.5.seed=42"),
+                         ("rewards only", "realchords_7sets_rewards_only.alpha=0.5.seed=42"),
+                         ("KD + harmony", "realchords_7sets_kd_harmony.alpha=0.5.seed=42"),
+                         ("KD + rhythm", "realchords_7sets_kd_rhythm.alpha=0.5.seed=42"),
+                         ("KD only", "realchords_7sets_kd_only.alpha=0.5.seed=42")],
+    "7sets_kd_loss": [("GAPT seed 42", "gapt_loo_7sets.alpha=0.5.seed=42"),
+                      ("KD only (KD as reward)", "realchords_7sets_kd_only.alpha=0.5.seed=42"),
+                      ("KD as loss, 0.1", "realchords_7sets_kd_loss_b0p1.alpha=0.5.seed=42"),
+                      ("KD as loss, 1.0", "realchords_7sets_kd_loss_b1p0.alpha=0.5.seed=42")],
 }
+DEFAULT_GROUPS = ["hooktheory", "7sets"]
 TERMS = ["harmony C", "harmony D", "rhythm C", "rhythm D", "GAIL", "penalties", "KL penalty", "entropy"]
+TERMS_KL = TERMS + ["KL per token"]   # the Q3/Q4 groups: 3 x 3 panels
 
 
 def history(path):
@@ -95,13 +110,15 @@ def smooth(v, w=25):
     return np.convolve(np.pad(v, (w // 2, w - 1 - w // 2), mode="edge"), k, mode="valid")
 
 
-def plot(group, data, path):
+def plot(group, data, path, dpi=150):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    colors = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9"]   # Okabe-Ito, fixed order
-    fig, axes = plt.subplots(2, 4, figsize=(13, 5.6), sharex=True)
-    for ax, term in zip(axes.flat, TERMS):
+    colors = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00"]   # Okabe-Ito, fixed order
+    terms = TERMS if group in DEFAULT_GROUPS else TERMS_KL
+    fig, axes = plt.subplots(2, 4, figsize=(13, 5.6), sharex=True) if terms is TERMS else \
+        plt.subplots(3, 3, figsize=(12, 8.4), sharex=True)
+    for ax, term in zip(axes.flat, terms):
         for (label, _), col_ in zip(GROUPS[group], colors):
             v = data[label]["curves"].get(term)
             if v is not None:
@@ -111,7 +128,7 @@ def plot(group, data, path):
         for s in ("top", "right"):
             ax.spines[s].set_visible(False)
         ax.tick_params(labelsize=8)
-    for ax in axes[1]:
+    for ax in axes[-1]:
         ax.set_xlabel("PPO step", fontsize=9)
     handles, labels = axes[0, 0].get_legend_handles_labels()
     for ax in axes.flat:
@@ -122,7 +139,7 @@ def plot(group, data, path):
     fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=9, frameon=False,
                bbox_to_anchor=(0.5, -0.02))
     fig.tight_layout(rect=(0, 0.05, 1, 1))
-    fig.savefig(path, bbox_inches="tight")
+    fig.savefig(path, bbox_inches="tight", dpi=dpi)
     plt.close(fig)
 
 
@@ -130,9 +147,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=Path("logs/eval/rl_training_curves/curves.json"))
     ap.add_argument("--fig_dir", type=Path, default=Path("journal/Docs/Thesis/figures"))
+    ap.add_argument("--groups", nargs="+", default=DEFAULT_GROUPS, choices=list(GROUPS))
+    ap.add_argument("--fmt", default="pdf")
     a = ap.parse_args()
     res = {}
-    for group, runs in GROUPS.items():
+    for group in a.groups:
+        runs = GROUPS[group]
         res[group] = {}
         for label, run in runs:
             c = curves(run)
@@ -141,9 +161,9 @@ def main():
                                  "last50": {k: float(np.nanmean(v[-50:])) for k, v in c.items()},
                                  "curves": {k: [float(x) for x in v] for k, v in c.items()}}
             f, l = res[group][label]["first50"], res[group][label]["last50"]
-            print(f"{group:<10} {label:<36} " + "  ".join(f"{k} {f[k]:.3f}->{l[k]:.3f}" for k in c if k in TERMS))
+            print(f"{group:<10} {label:<36} " + "  ".join(f"{k} {f[k]:.3f}->{l[k]:.3f}" for k in c if k in TERMS_KL))
         a.fig_dir.mkdir(parents=True, exist_ok=True)
-        plot(group, res[group], a.fig_dir / f"rl_curves_{group}.pdf")
+        plot(group, res[group], a.fig_dir / f"rl_curves_{group}.{a.fmt}", dpi=150)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(res))
     print("wrote", a.out, "and", a.fig_dir)
