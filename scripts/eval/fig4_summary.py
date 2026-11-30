@@ -22,7 +22,11 @@ import numpy as np
 FPB = 4
 WINDOWS = {"1-4": (1, 4), "5-8": (5, 8), "9-12": (9, 12), "13-16": (13, 16), "17-20": (17, 20), "25-28": (25, 28),
            "29-32": (29, 32)}
-PAIRS = [("Online MLE", "ReaLchords"), ("Online MLE", "GAPT"), ("Online MLE 7 datasets", "GAPT 7 datasets")]
+PAIRS = [("Online MLE", "ReaLchords"), ("Online MLE", "GAPT"), ("Online MLE 7 datasets", "GAPT 7 datasets"),
+         # RL components on the 7 sets (journal/experiments/RL_COMPONENTS_7SETS.md, 2026-11-30; fig4_merge.py)
+         ("Online MLE 7 datasets", "ReaLchords 7 datasets"), ("Online MLE 7 datasets", "rewards only"),
+         ("Online MLE 7 datasets", "KD as loss 1.0"), ("Online MLE 7 datasets", "KD as loss 0.1"),
+         ("rewards only", "ReaLchords 7 datasets")]
 
 
 def window_values(runs, n_songs, n_seeds):

@@ -8,6 +8,8 @@ Inputs (scripts/eval/ablation_compare.py; scripts/eval/rl_training_curves.py --g
   logs/eval/rl_components/kd_loss.json         real, GAPT s42, MLE, KD only, KD as loss 0.1 / 1.0
                                                (eval run configs/custom_eval/rl_components_7sets_kdloss/, same windows)
   logs/eval/rl_components/training_curves.json first-50 / last-50 step means of the training terms
+  logs/eval/rl_components/teacher.json         the offline teacher and the MLE (eval run
+                                               configs/custom_eval/rl_components_7sets_teacher/, same windows; 2026-11-30)
   logs/custom_eval/rl_components_7sets{,_kdloss}/pop909/models/*/chords_per_frame.pt   example chord sequences
 The KD-as-loss models come from the second eval run; all other models from the first. The MLE and KD only were scored in
 both runs: KD only is identical in both (it plays one fixed loop), the MLE differs only by sampling.
@@ -30,7 +32,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 D = REPO / "logs/eval/rl_components"
-Q3, Q4, TC = D / "rl_components.json", D / "kd_loss.json", D / "training_curves.json"
+Q3, Q4, TC, TE = D / "rl_components.json", D / "kd_loss.json", D / "training_curves.json", D / "teacher.json"
 MD = D / "rl_components_summary.md"
 FIG = REPO / "journal/experiments/figures/rl_components.png"
 CORPORA = ["hooktheory", "pop909", "emopia_plus", "nottingham", "wikifonia", "chord_melody_dataset", "jazzmus"]
@@ -42,14 +44,15 @@ MODELS = [("MLE", "q3", "mle_s42"), ("KD only (KD as reward)", "q3", "kd_only_s4
           ("rewards only", "q3", "rewards_only_s42"), ("KD + harmony", "q3", "kd_harmony_s42"),
           ("KD + rhythm", "q3", "kd_rhythm_s42"), ("ReaLchords", "q3", "realchords_s42"),
           ("GAPT (s42-44)", "q3", "gapt"), ("KD as loss, 0.1", "q4", "kd_loss_b0p1_s42"),
-          ("KD as loss, 1.0", "q4", "kd_loss_b1p0_s42")]
+          ("KD as loss, 1.0", "q4", "kd_loss_b1p0_s42"), ("offline teacher (sees the future)", "te", "teacher")]
 METRICS = [("note_in_chord", "note-in-chord"), ("complexity", "chord complexity"),
            ("changes_per_bar", "changes per bar"), ("on_beat_share", "on-beat share"),
            ("duration_entropy", "duration entropy"), ("fifth_share", "single-fifth share"),
            ("density_coupling", "melody-density coupling")]
 RUNS = {"MLE": None, "KD only (KD as reward)": "KD only", "rewards only": "rewards only", "KD + harmony": "KD + harmony",
         "KD + rhythm": "KD + rhythm", "ReaLchords": "ReaLchords", "GAPT (s42-44)": "GAPT seed 42",
-        "KD as loss, 0.1": "KD as loss, 0.1", "KD as loss, 1.0": "KD as loss, 1.0"}
+        "KD as loss, 0.1": "KD as loss, 0.1", "KD as loss, 1.0": "KD as loss, 1.0",
+        "offline teacher (sees the future)": None}
 
 
 def val(r, c, s, m):
@@ -60,7 +63,7 @@ def val(r, c, s, m):
 
 
 def main():
-    q = {"q3": json.loads(Q3.read_text()), "q4": json.loads(Q4.read_text())}
+    q = {"q3": json.loads(Q3.read_text()), "q4": json.loads(Q4.read_text()), "te": json.loads(TE.read_text())}
     tc = json.loads(TC.read_text())
     tcr = {**tc["7sets_components"], **tc["7sets_kd_loss"]}
     lines = ["# RL components on the 7 sets (Q3) and KD as a loss (Q4)", "",
@@ -112,7 +115,7 @@ def main():
               "| source | windows | two-chord windows | most common chord set (share of windows) | half-beat onsets |",
               "|---|---|---|---|---|"]
     for lab, run, sub in [("real", "rl_components_7sets", "gt")] + [
-            (lab, "rl_components_7sets" if src == "q3" else "rl_components_7sets_kdloss",
+            (lab, {"q3": "rl_components_7sets", "q4": "rl_components_7sets_kdloss", "te": "rl_components_7sets_teacher"}[src],
              "models/" + (s_ if s_ != "gapt" else "gapt_s42")) for lab, src, s_ in MODELS]:
         n = two = on = half = 0
         sets = {}
@@ -133,8 +136,9 @@ def main():
     lines += ["", "Reward terms are logged in every run, also where their weight is 0 (KD only, KD + harmony / rhythm, "
               "KD as loss). For 'rewards only' the KL is to the online MLE, not the teacher.", "",
               "## Example: POP909 test window 0 and 5, first 64 frames (chord x frames; 16 frames = one bar)", ""]
-    ex = [("real", "rl_components_7sets", "gt")] + [(lab, "rl_components_7sets" if src == "q3" else
-                                                      "rl_components_7sets_kdloss", "models/" + (s if s != "gapt" else "gapt_s42"))
+    ex = [("real", "rl_components_7sets", "gt")] + [(lab, {"q3": "rl_components_7sets", "q4": "rl_components_7sets_kdloss",
+                                                           "te": "rl_components_7sets_teacher"}[src],
+                                                      "models/" + (s if s != "gapt" else "gapt_s42"))
                                                      for lab, src, s in MODELS]
     for w in (0, 5):
         lines += [f"Window {w}:", ""]
@@ -148,7 +152,8 @@ def main():
     print("\n".join(lines))
 
     ink, muted, grid = "#1f2328", "#8c959f", "#d0d7de"
-    col = {"MLE": "#9ec5e8", "GAPT (s42-44)": "#2f6fbd", "KD as loss, 0.1": "#009E73", "KD as loss, 1.0": "#007a55"}
+    col = {"MLE": "#9ec5e8", "GAPT (s42-44)": "#2f6fbd", "KD as loss, 0.1": "#009E73", "KD as loss, 1.0": "#007a55",
+           "offline teacher (sees the future)": "#57606a"}
     fig, axes = plt.subplots(1, len(METRICS), figsize=(18, 5.2), sharey=True, constrained_layout=True)
     y = np.arange(len(MODELS))[::-1]
     for ax, (m, name) in zip(axes, METRICS):
