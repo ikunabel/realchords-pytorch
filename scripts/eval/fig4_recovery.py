@@ -25,6 +25,8 @@ chord; per run and beat the mean over its counted frames; per beat the mean over
 
     python scripts/eval/fig4_recovery.py [--models ...] [--n_songs 0 = all] [--datasets hooktheory ...] [--seeds 0 1 2] [--temperature 1.0]
     python scripts/eval/fig4_recovery.py --plot_only logs/eval/fig4_recovery/<run>.json
+    python scripts/eval/fig4_recovery.py --extra_actor "KD as loss 1.0=/hpcwork/.../actor.pth" --models "KD as loss 1.0" \
+        --datasets hooktheory pop909 emopia_plus nottingham wikifonia chord_melody_dataset jazzmus
 """
 import argparse
 import json
@@ -58,6 +60,9 @@ ap.add_argument("--perturb_semitones", type=int, default=6)
 ap.add_argument("--batch", type=int, default=50)
 ap.add_argument("--out_dir", default=str(REPO / "logs/eval/fig4_recovery"))
 ap.add_argument("--plot_only", default=None)
+ap.add_argument("--extra_actor", nargs="+", default=[], metavar="NAME=PATH",
+                help="RL actors (actor.pth with args.yml beside it) not registered in the ReaLJam app; NAME can then "
+                     "be used in --models (2026-11-30, RL_COMPONENTS_7SETS.md follow-up)")
 args = ap.parse_args()
 
 FPB = 4
@@ -120,6 +125,13 @@ import analyze_chord_onset_timing as A  # noqa: E402
 from realchords.utils.eval_utils import _note_in_chord_pair  # noqa: E402
 
 agent = A.agent_interface.Agent(compile=False, voicings_path=None)
+for spec in args.extra_actor:
+    name, path = spec.split("=", 1)
+    tk_x = agent._tokenizer_for_checkpoint(path)
+    assert tk_x is not None, f"{path}: no chord vocabulary with its token count"
+    agent.models[name] = agent._prepare_model(agent._load_online_model(path, is_rl=True, tokenizer=tk_x))
+    agent.model_tokenizers[name] = tk_x
+    print(f"extra actor {name}: {path} ({tk_x.num_tokens} tokens)", flush=True)
 def loader_args(corpus):
     return types.SimpleNamespace(dataset_name=corpus, dataset_split="test", max_len=512, batch_size=1,
                                  frames_per_bar=16, only_4_4=True, common_vocab=True,

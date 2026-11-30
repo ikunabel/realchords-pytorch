@@ -1,0 +1,17 @@
+# The offline teacher of the 7-set RL runs (enc_dec 7sets seed 42, step 14k; it sees the whole melody) and the
+# 7-set MLE, on the windows of configs/custom_eval/rl_components_7sets/ (journal/experiments/RL_COMPONENTS_7SETS.md,
+# follow-up, 2026-11-30): the ceiling for what distillation can give.
+base_model: /hpcwork/thes2192/realchords/logs/my_logs/decoder_only/decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae/step=9000.ckpt
+model:
+- mle_s42=base
+- teacher=/hpcwork/thes2192/realchords/logs/my_logs/enc_dec/enc_dec.chord.7sets.seed=42.alpha=0.5_06f0quzq/step=14000.ckpt
+seed: 42
+dataset_name: emopia_plus
+dataset_split: test
+save_dir: logs/custom_eval/rl_components_7sets_teacher/emopia_plus
+batch_size: 64
+num_batches: -1
+midi_samples: 0
+clamp2_samples: 0
+cropped_max_len: 512
+all_windows: true

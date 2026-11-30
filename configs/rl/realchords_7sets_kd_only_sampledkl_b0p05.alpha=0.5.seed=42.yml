@@ -1,0 +1,8 @@
+# As realchords_7sets_kd_only_sampledkl_b0p001, with the KL coefficient 0.05 instead of 0.001 (form and strength
+# changed): at 0.001 the KL penalty was about 0.05-0.09 per sequence against penalties of about -4 at the start;
+# at 0.05 it is of the order of the penalties (journal/experiments/RL_COMPONENTS_7SETS.md, follow-up (b), 2026-11-30).
+
+$include:
+  - configs/rl/realchords_7sets_kd_only_sampledkl_b0p001.alpha=0.5.seed=42.yml
+
+init_kl_coef: 0.05

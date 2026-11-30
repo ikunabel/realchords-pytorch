@@ -1,0 +1,10 @@
+# KD only with the standard OpenRLHF KL in the reward (journal/experiments/RL_COMPONENTS_7SETS.md, follow-up (b),
+# 2026-11-30): use_full_kl false -> the per-token reward is the sampled-token k1 estimate log pi(a) - log teacher(a),
+# which depends on the chosen chord (the full KL of use_full_kl does not). Same coefficient as before (0.001), so only
+# the form changes. Otherwise identical to realchords_7sets_kd_only.alpha=0.5.seed=42.yml. Run with submit_rl.sh.
+
+$include:
+  - configs/rl/realchords_7sets_kd_only.alpha=0.5.seed=42.yml
+
+use_full_kl: false
+kl_estimator: k1
