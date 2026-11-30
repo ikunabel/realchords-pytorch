@@ -13,6 +13,7 @@ Inputs (scripts/eval/ablation_compare.py; scripts/eval/rl_training_curves.py --g
   logs/custom_eval/rl_components_7sets{,_kdloss}/pop909/models/*/chords_per_frame.pt   example chord sequences
 The KD-as-loss models come from the second eval run; all other models from the first. The MLE and KD only were scored in
 both runs: KD only is identical in both (it plays one fixed loop), the MLE differs only by sampling.
+Also the sync EMD per model and corpus from each eval run's means.json (added 2026-11-30).
 Writes logs/eval/rl_components/rl_components_summary.md and journal/experiments/figures/rl_components.png (per metric:
 value minus real music, one grey dot per corpus, the mean over corpora as a bar; GAPT = mean of seeds 42-44 with
 their range).
@@ -39,6 +40,7 @@ CORPORA = ["hooktheory", "pop909", "emopia_plus", "nottingham", "wikifonia", "ch
 SHORT = {"hooktheory": "Hooktheory", "pop909": "POP909", "emopia_plus": "EMOPIA+", "nottingham": "Nottingham",
          "wikifonia": "Wikifonia", "chord_melody_dataset": "CMD", "jazzmus": "JAZZMUS"}
 GAPT = ["gapt_s42", "gapt_s43", "gapt_s44"]
+SYNC_RUN = {"q3": "rl_components_7sets", "q4": "rl_components_7sets_kdloss", "te": "rl_components_7sets_teacher"}
 # (label, source json, model dir)
 MODELS = [("MLE", "q3", "mle_s42"), ("KD only (KD as reward)", "q3", "kd_only_s42"),
           ("rewards only", "q3", "rewards_only_s42"), ("KD + harmony", "q3", "kd_harmony_s42"),
@@ -82,7 +84,26 @@ def main():
          for m, _ in METRICS}
     lines.append("| GAPT seed range | " + " | ".join(f"{min(g[m]):+.3f} to {max(g[m]):+.3f}" for m, _ in METRICS) + " |")
     lines += ["", "Real music, mean over the 7 corpora: " + ", ".join(
-        f"{n} {np.mean([val(q['q3'], c, 'real', m) for c in CORPORA]):.3f}" for m, n in METRICS), "",
+        f"{n} {np.mean([val(q['q3'], c, 'real', m) for c in CORPORA]):.3f}" for m, n in METRICS), ""]
+    # sync EMD (added 2026-11-30): the paper's synchronization metric, already a distance to real music, read from
+    # each eval run's means.json (realchords/utils/custom_evaluation.py, synchronization_emd: EMD between the
+    # distributions of chord-onset-to-preceding-melody-onset gaps, frames, overflow bin at 18). Not in
+    # ablation_compare.py, so no window intervals here.
+    def sync(src, s, c):
+        if s == "gapt":
+            return float(np.mean([sync(src, g, c) for g in GAPT]))
+        mj = json.loads((REPO / "logs/custom_eval" / SYNC_RUN[src] / c / "means.json").read_text())
+        return float(mj["models"][s]["sync_emd_vs_gt"])
+    lines += ["## Sync EMD to real music (lower = closer; from each eval run's `means.json`)", "",
+              "| model | mean | " + " | ".join(SHORT[c] for c in CORPORA) + " |", "|---|---|" + "---|" * len(CORPORA)]
+    for lab, src, s in MODELS:
+        v = [sync(src, s, c) for c in CORPORA]
+        lines.append(f"| {lab} | {np.mean(v):.3f} | " + " | ".join(f"{x:.2f}" for x in v) + " |")
+    gs = [np.mean([sync("q3", g, c) for c in CORPORA]) for g in GAPT]
+    ms = {src: np.mean([sync(src, "mle_s42", c) for c in CORPORA]) for src in SYNC_RUN}
+    lines += [f"| GAPT seed range | {min(gs):.3f} to {max(gs):.3f} |" + " |" * len(CORPORA), "",
+              "The MLE was scored in all three eval runs (same windows, different sampling): mean " +
+              ", ".join(f"{ms[s]:.3f}" for s in SYNC_RUN) + " (sampling noise of one model).", "",
               "## Corpora where the model is outside the GAPT seed range (of 7)", "",
               "| model | " + " | ".join(n for _, n in METRICS) + " |", "|---|" + "---|" * len(METRICS)]
     for lab, src, s in MODELS:
