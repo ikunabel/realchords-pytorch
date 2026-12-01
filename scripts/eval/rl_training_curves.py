@@ -19,6 +19,8 @@ per term, 25-step running mean).
     python scripts/eval/rl_training_curves.py [--out logs/eval/rl_training_curves/curves.json] [--fig_dir DIR]
     python scripts/eval/rl_training_curves.py --groups 7sets_components 7sets_kd_loss --fmt png \
         --fig_dir journal/experiments/figures --out logs/eval/rl_components/training_curves.json   (Q3 / Q4)
+    python scripts/eval/rl_training_curves.py --groups 7sets_kd_sampledkl --fmt png --fig_dir journal/experiments/figures \
+        --out logs/eval/rl_components/training_curves_sampledkl.json   (follow-up (b), 2026-12-01)
 """
 import argparse
 import glob
@@ -51,6 +53,9 @@ GROUPS = {
                       ("KD only (KD as reward)", "realchords_7sets_kd_only.alpha=0.5.seed=42"),
                       ("KD as loss, 0.1", "realchords_7sets_kd_loss_b0p1.alpha=0.5.seed=42"),
                       ("KD as loss, 1.0", "realchords_7sets_kd_loss_b1p0.alpha=0.5.seed=42")],
+    # follow-up (b), 2026-12-01: KD as a reward with the sampled-token KL (k1) instead of the full KL
+    "7sets_kd_sampledkl": [("KD only (full KL, 0.001)", "realchords_7sets_kd_only.alpha=0.5.seed=42"),
+                           ("KD only, sampled KL 0.001", "realchords_7sets_kd_only_sampledkl_b0p001.alpha=0.5.seed=42")],
 }
 DEFAULT_GROUPS = ["hooktheory", "7sets"]
 TERMS = ["harmony C", "harmony D", "rhythm C", "rhythm D", "GAIL", "penalties", "KL penalty", "entropy"]

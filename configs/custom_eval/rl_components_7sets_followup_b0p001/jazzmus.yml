@@ -1,0 +1,20 @@
+# Early look at follow-up (b), KD only with the sampled-token KL at 0.001 (SLURM 6126010, done 2026-12-01), while the
+# other three follow-ups wait in the queue (journal/experiments/RL_COMPONENTS_7SETS.md). Same windows as
+# configs/custom_eval/rl_components_7sets_followup/, with the MLE, GAPT s42 and KD only as references. Sampling shares
+# one RNG stream across the listed models, so numbers can differ by sampling noise from the full follow-up run.
+base_model: /hpcwork/thes2192/realchords/logs/my_logs/decoder_only/decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae/step=9000.ckpt
+model:
+- mle_s42=base
+- gapt_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=42/actor.pth
+- kd_only_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_only.alpha=0.5.seed=42/actor.pth
+- kd_only_sampledkl_b0p001_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_only_sampledkl_b0p001.alpha=0.5.seed=42/actor.pth
+seed: 42
+dataset_name: jazzmus
+dataset_split: test
+save_dir: logs/custom_eval/rl_components_7sets_followup_b0p001/jazzmus
+batch_size: 64
+num_batches: -1
+midi_samples: 0
+clamp2_samples: 0
+cropped_max_len: 512
+all_windows: true
