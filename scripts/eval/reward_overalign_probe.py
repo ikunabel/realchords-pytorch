@@ -45,11 +45,18 @@ ap.add_argument("--k_neg", type=int, default=20)
 ap.add_argument("--parts", nargs="+", default=["O", "K"])
 ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
 ap.add_argument("--out_dir", default=str(REPO / "logs/eval/reward_probe"))
+ap.add_argument("--kinds", nargs="+", default=None, help="reward model kinds (reward_probe.py --kinds)")
+ap.add_argument("--rhythm_disc", nargs="+", default=None, help="replacement rhythm-discriminative checkpoints")
+ap.add_argument("--tag", default="", help="suffix of the output file name")
 args = ap.parse_args()
 
 # reward_probe.py configures models, vocabulary and songs from its own argv at import
 sys.argv = ["reward_probe.py", "--family", args.family, "--dataset", *args.dataset, "--n_songs", "0",
             "--frames", str(args.frames), "--device", args.device]
+if args.kinds:
+    sys.argv += ["--kinds", *args.kinds]
+if args.rhythm_disc:
+    sys.argv += ["--rhythm_disc", *args.rhythm_disc]
 sys.path[:0] = [str(REPO / "scripts/eval"), str(REPO / "scripts/eval/recall")]
 import reward_probe as P  # noqa: E402
 
@@ -89,6 +96,7 @@ def part_o(songs):
     var = {k: [] for k in ("restrike_melon_p25", "restrike_melon_p50", "restrike_melon_p100", "restrike_melon_offbeat",
                            "restrike_beat", "restrike_8th", "follow_melon")}
     cpb = {k: [] for k in ["real", *var]}
+    real_cpb = []
     for i, t in enumerate(songs):
         c, m = P.lanes(t)
         rng = random.Random(i)
@@ -101,10 +109,12 @@ def part_o(songs):
         edits["restrike_8th"] = restrike(c, range(2, len(c), 2))
         edits["follow_melon"] = follow_melon(c, m)
         cpb["real"].append(changes_per_bar(c))
+        real_cpb.append(changes_per_bar(c))
         for k, e in edits.items():
             var[k].append(P.interleave(e, m))
             cpb[k].append(changes_per_bar(e))
-    return {k: torch.stack(v) for k, v in var.items()}, {k: float(np.mean(v)) for k, v in cpb.items()}
+    return ({k: torch.stack(v) for k, v in var.items()}, {k: float(np.mean(v)) for k, v in cpb.items()},
+            np.array(real_cpb))
 
 
 def load_keyed_songs():
@@ -166,7 +176,7 @@ def main():
     if "O" in args.parts:
         urls, songs = P.load_songs()
         res["O"] = {"n_songs": len(songs)}
-        variants, cpb = part_o(songs)
+        variants, cpb, real_cpb = part_o(songs)
         res["O"]["changes_per_bar"] = cpb
         jobs["O/real"] = torch.stack(songs)
         jobs.update({f"O/{k}": v for k, v in variants.items()})
@@ -196,6 +206,12 @@ def main():
                 for (r, _), x in zip(runs, d):
                     res["O"]["table"][v][r] = P.summarise(x)
         res["O"]["mean_real"] = {r: float(np.mean(s["O/real"])) for r, s in scores.items()}
+        # density guard (2026-12-03): does a model score real songs lower the more chord changes they have?
+        from scipy.stats import spearmanr
+        res["O"]["real_score_vs_changes_per_bar"] = {
+            r: float(spearmanr(np.asarray(s["O/real"]), real_cpb).correlation) for r, s in scores.items()}
+        print("Spearman(real-song score, its changes per bar):",
+              {r: round(v, 3) for r, v in res["O"]["real_score_vs_changes_per_bar"].items()}, flush=True)
         print("\nPart O: mean score change (edited - real), mean of the 2 seeds [95% CI], share of songs up")
         for v, row in res["O"]["table"].items():
             print(f"{v:<24}" + "  ".join(f"{k} {row[k]['mean']:+.4f} [{row[k]['lo']:+.4f},{row[k]['hi']:+.4f}] "
@@ -214,7 +230,7 @@ def main():
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     tag = "+".join(args.dataset) if len(args.dataset) < 7 else "all7"
-    path = out / f"overalign_{args.family}_{tag}_{stamp}.json"
+    path = out / f"overalign_{args.family}_{tag}{'_' + args.tag if args.tag else ''}_{stamp}.json"
     json.dump(res, open(path, "w"))
     print("wrote", path)
 

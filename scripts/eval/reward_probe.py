@@ -82,6 +82,9 @@ ap.add_argument("--kinds", nargs="+", default=["contrastive", "discriminative", 
                                                 "discriminative_rhythm"])
 ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
 ap.add_argument("--out_dir", default=str(REPO / "logs/eval/reward_probe"))
+ap.add_argument("--rhythm_disc", nargs="+", default=None,
+                help="checkpoints replacing the family's rhythm-discriminative models, e.g. the hard-negative ones "
+                     "(journal/experiments/REWARD_PROBE.md, 2026-12-03)")
 args = ap.parse_args()
 torch.set_num_threads(args.threads)
 
@@ -105,6 +108,8 @@ else:
             "contrastive_rhythm": "contrastive_reward_rhythm_model_path",
             "discriminative_rhythm": "discriminative_reward_rhythm_model_path"}
     MODELS = {k: [(Path(p).parent.name, Path(p)) for p in cfg[key]] for k, key in keys.items()}
+if args.rhythm_disc:
+    MODELS["discriminative_rhythm"] = [(Path(p).parent.name, Path(p)) for p in args.rhythm_disc]
 MODELS = {k: v for k, v in MODELS.items() if k in args.kinds}
 DEV = torch.device(args.device)
 LIT = {"contrastive": LitContrastiveReward, "discriminative": LitDiscriminativeReward,
