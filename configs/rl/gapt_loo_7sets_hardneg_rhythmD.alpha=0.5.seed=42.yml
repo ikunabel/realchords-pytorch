@@ -1,0 +1,11 @@
+# GAPT 7sets with the hard-negative rhythm-discriminative reward models (journal/experiments/REWARD_PROBE.md, "Hard
+# negatives", 2026-12-03): negatives 1/3 time shift, 1/3 re-pairing, 1/3 over-aligned. Otherwise identical to
+# gapt_loo_7sets.alpha=0.5.seed=42.yml (same weights; the other three reward families unchanged). Run with
+# scripts/jobscripts/train_variants/rl/submit_gapt.sh.
+
+$include:
+  - configs/rl/gapt_loo_7sets.alpha=0.5.seed=42.yml
+
+discriminative_reward_rhythm_model_path:
+  - "/hpcwork/thes2192/realchords/logs/my_logs/discriminative_reward/discriminative_reward_rhythm_hardneg_7sets_u8gt02ru/step=3000.ckpt"
+  - "/hpcwork/thes2192/realchords/logs/my_logs/discriminative_reward/discriminative_reward_rhythm_hardneg_2_7sets_cbj0236g/step=3000.ckpt"
