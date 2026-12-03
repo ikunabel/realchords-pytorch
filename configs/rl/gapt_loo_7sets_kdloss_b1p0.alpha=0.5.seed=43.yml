@@ -1,0 +1,11 @@
+# Seed 43 of gapt_loo_7sets_kdloss_b1p0.alpha=0.5.seed=42.yml (2026-12-03).
+# GAPT 7sets with KD as a *loss* instead of a reward, coefficient 1.0 (journal/experiments/RL_COMPONENTS_7SETS.md,
+# follow-up (a), 2026-11-30): as realchords_7sets_kdloss_b1p0, on top of the full GAPT (GAIL, entropy bonus).
+# Otherwise identical to gapt_loo_7sets.alpha=0.5.seed=43.yml. Run with
+# scripts/jobscripts/train_variants/rl/submit_gapt.sh.
+
+$include:
+  - configs/rl/gapt_loo_7sets.alpha=0.5.seed=43.yml
+
+use_kl_loss: true
+init_kl_coef: 1.0

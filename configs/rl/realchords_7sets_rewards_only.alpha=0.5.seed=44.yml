@@ -1,0 +1,9 @@
+# Seed 44 of realchords_7sets_rewards_only.alpha=0.5.seed=42.yml (2026-12-03).
+# Rewards only: KL to the policy's own initialisation (the online MLE) instead of the offline teacher, as the ReaLchords paper's C+D ablation.
+# Otherwise identical to realchords_7sets.alpha=0.5.seed=44.yml (journal/experiments/RL_COMPONENTS_7SETS.md, 2026-11-29).
+# Run with scripts/jobscripts/train_variants/rl/submit_rl.sh.
+
+$include:
+  - configs/rl/realchords_7sets.alpha=0.5.seed=44.yml
+
+anchor_type: "online"

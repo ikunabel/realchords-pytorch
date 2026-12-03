@@ -1,0 +1,12 @@
+# Seed 44 of realchords_7sets_kd_loss_b1p0.alpha=0.5.seed=42.yml (2026-12-03).
+# KD only, KD as a *loss* (option B, journal/experiments/RL_COMPONENTS_7SETS.md, 2026-11-29): no coherence reward;
+# the KL to the offline teacher enters the actor loss with gradient (use_kl_loss: true; sampled-token k3 estimate of
+# KL(student || teacher), chord positions), and not the reward (experience_maker.py, 2026-11-29). Coefficient
+# 1.0 (= kl_ctl.value, the loss weight next to the PPO loss on whitened advantages); 0.1 and 1.0 bracket it.
+# Otherwise identical to realchords_7sets_kd_only.alpha=0.5.seed=44.yml. Run with submit_rl.sh.
+
+$include:
+  - configs/rl/realchords_7sets_kd_only.alpha=0.5.seed=44.yml
+
+use_kl_loss: true
+init_kl_coef: 1.0
