@@ -21,6 +21,8 @@ per term, 25-step running mean).
         --fig_dir journal/experiments/figures --out logs/eval/rl_components/training_curves.json   (Q3 / Q4)
     python scripts/eval/rl_training_curves.py --groups 7sets_kd_sampledkl --fmt png --fig_dir journal/experiments/figures \
         --out logs/eval/rl_components/training_curves_sampledkl.json   (follow-up (b), 2026-12-01)
+    python scripts/eval/rl_training_curves.py --groups 7sets_kd_sampledkl 7sets_kdloss_rewards --fmt png \
+        --fig_dir journal/experiments/figures --out logs/eval/rl_components/training_curves_followup.json   (2026-12-03)
 """
 import argparse
 import glob
@@ -55,7 +57,13 @@ GROUPS = {
                       ("KD as loss, 1.0", "realchords_7sets_kd_loss_b1p0.alpha=0.5.seed=42")],
     # follow-up (b), 2026-12-01: KD as a reward with the sampled-token KL (k1) instead of the full KL
     "7sets_kd_sampledkl": [("KD only (full KL, 0.001)", "realchords_7sets_kd_only.alpha=0.5.seed=42"),
-                           ("KD only, sampled KL 0.001", "realchords_7sets_kd_only_sampledkl_b0p001.alpha=0.5.seed=42")],
+                           ("KD only, sampled KL 0.001", "realchords_7sets_kd_only_sampledkl_b0p001.alpha=0.5.seed=42"),
+                           ("KD only, sampled KL 0.05", "realchords_7sets_kd_only_sampledkl_b0p05.alpha=0.5.seed=42")],
+    # follow-up (a), 2026-12-03: KD as a loss (1.0) on top of the full ReaLchords / GAPT rewards
+    "7sets_kdloss_rewards": [("GAPT seed 42", "gapt_loo_7sets.alpha=0.5.seed=42"),
+                             ("GAPT + KD loss 1.0", "gapt_loo_7sets_kdloss_b1p0.alpha=0.5.seed=42"),
+                             ("ReaLchords", "realchords_7sets.alpha=0.5.seed=42"),
+                             ("ReaLchords + KD loss 1.0", "realchords_7sets_kdloss_b1p0.alpha=0.5.seed=42")],
 }
 DEFAULT_GROUPS = ["hooktheory", "7sets"]
 TERMS = ["harmony C", "harmony D", "rhythm C", "rhythm D", "GAIL", "penalties", "KL penalty", "entropy"]
