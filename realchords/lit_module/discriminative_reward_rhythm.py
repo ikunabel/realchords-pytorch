@@ -75,8 +75,18 @@ class LitDiscriminativeRewardRhythm(BaseLightningModel):
         compile: bool = True,
         sample_interval: int = 1000,
         max_log_examples: int = 8,
+        negative_probs: list = [0.5, 0.5, 0.0],
+        overalign_p_range: list = [0.25, 1.0],
     ):
+        """negative_probs: probabilities of the negative types [time shift, re-pairing, over-aligned]. The default
+        [0.5, 0.5, 0] is the original model. Over-aligned (hard negative, journal/experiments/REWARD_PROBE.md,
+        2026-12-03): the real pair with the sounding chord re-struck at a random share in overalign_p_range of the
+        frames where the melody has an onset and the chord lane holds -- more aligned with the melody than real music,
+        the case the shift and re-pairing negatives never show."""
         super(LitDiscriminativeRewardRhythm, self).__init__()
+        assert len(negative_probs) == 3 and abs(sum(negative_probs) - 1.0) < 1e-6, negative_probs
+        self.negative_probs = [float(x) for x in negative_probs]
+        self.overalign_p_range = [float(x) for x in overalign_p_range]
 
         # Create dataloaders
         train_dataset = create_weighted_joint_dataset(split="train")
@@ -252,6 +262,20 @@ class LitDiscriminativeRewardRhythm(BaseLightningModel):
 
         return melody_tokens_negative, chord_tokens_negative
 
+    def create_overalign_negative(self, melody_tokens_single, chord_tokens_single, length):
+        """Re-strike the sounding chord at a random share of the melody-onset frames where the chord lane holds.
+        Falls back to a time shift if the song has no such frame."""
+        cand = (melody_tokens_single == self.onset_token) & (chord_tokens_single == self.hold_token)
+        idx = cand.nonzero().flatten()
+        if idx.numel() == 0:
+            return self.create_random_shift_negative(melody_tokens_single, chord_tokens_single, length)
+        p = np.random.uniform(*self.overalign_p_range)
+        k = max(1, int(round(p * idx.numel())))
+        sel = idx[torch.randperm(idx.numel(), device=idx.device)[:k]]
+        chord_tokens_negative = chord_tokens_single.clone()
+        chord_tokens_negative[sel] = self.onset_token
+        return melody_tokens_single[None], chord_tokens_negative[None]
+
     def create_examples(self, melody_tokens_gt, chord_tokens_gt):
         """
         Create positive and negative examples.
@@ -267,10 +291,16 @@ class LitDiscriminativeRewardRhythm(BaseLightningModel):
         melody_tokens_negative_all = []
         chord_tokens_negative_all = []
         for i in range(batch_size):
-            shift_method = np.random.choice(["shift", "permute"], p=[0.5, 0.5])
+            shift_method = np.random.choice(["shift", "permute", "overalign"], p=self.negative_probs)
             if shift_method == "shift":
                 melody_tokens_negative, chord_tokens_negative = (
                     self.create_random_shift_negative(
+                        melody_tokens_gt[i], chord_tokens_gt[i], length
+                    )
+                )
+            elif shift_method == "overalign":
+                melody_tokens_negative, chord_tokens_negative = (
+                    self.create_overalign_negative(
                         melody_tokens_gt[i], chord_tokens_gt[i], length
                     )
                 )
