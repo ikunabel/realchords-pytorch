@@ -1,11 +1,9 @@
 # RL component variants, seed 43 (journal/experiments/RL_COMPONENTS_7SETS.md; SLURM 6190147-68), with the MLE and
-# GAPT seeds 42-44 as references; windows of configs/custom_eval/rl_components_7sets_followup/.
+# GAPT seeds 42-44 as references; windows of configs/custom_eval/rl_components_7sets_followup/. The references are not
+# re-run here (login-node 30-min limit): their outputs come from rl_components_7sets_hardneg (same windows), linked in
+# by scripts/eval/link_eval_refs.py.
 base_model: /hpcwork/thes2192/realchords/logs/my_logs/decoder_only/decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae/step=9000.ckpt
 model:
-- mle_s42=base
-- gapt_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=42/actor.pth
-- gapt_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=43/actor.pth
-- gapt_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=44/actor.pth
 - realchords_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets.alpha=0.5.seed=43/actor.pth
 - rewards_only_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_rewards_only.alpha=0.5.seed=43/actor.pth
 - kd_harmony_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_harmony.alpha=0.5.seed=43/actor.pth
