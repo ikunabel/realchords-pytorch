@@ -1,0 +1,29 @@
+# RL component variants, seed 43 (journal/experiments/RL_COMPONENTS_7SETS.md; SLURM 6190147-68), with the MLE and
+# GAPT seeds 42-44 as references; windows of configs/custom_eval/rl_components_7sets_followup/.
+base_model: /hpcwork/thes2192/realchords/logs/my_logs/decoder_only/decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae/step=9000.ckpt
+model:
+- mle_s42=base
+- gapt_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=42/actor.pth
+- gapt_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=43/actor.pth
+- gapt_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=44/actor.pth
+- realchords_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets.alpha=0.5.seed=43/actor.pth
+- rewards_only_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_rewards_only.alpha=0.5.seed=43/actor.pth
+- kd_harmony_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_harmony.alpha=0.5.seed=43/actor.pth
+- kd_rhythm_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_rhythm.alpha=0.5.seed=43/actor.pth
+- kd_only_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_only.alpha=0.5.seed=43/actor.pth
+- kd_loss_b0p1_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_loss_b0p1.alpha=0.5.seed=43/actor.pth
+- kd_loss_b1p0_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_loss_b1p0.alpha=0.5.seed=43/actor.pth
+- realchords_kdloss_b1p0_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kdloss_b1p0.alpha=0.5.seed=43/actor.pth
+- kd_only_sampledkl_b0p001_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_only_sampledkl_b0p001.alpha=0.5.seed=43/actor.pth
+- kd_only_sampledkl_b0p05_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/realchords_7sets_kd_only_sampledkl_b0p05.alpha=0.5.seed=43/actor.pth
+- gapt_kdloss_b1p0_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets_kdloss_b1p0.alpha=0.5.seed=43/actor.pth
+seed: 42
+dataset_name: emopia_plus
+dataset_split: test
+save_dir: logs/custom_eval/rl_components_7sets_seed43/emopia_plus
+batch_size: 64
+num_batches: -1
+midi_samples: 0
+clamp2_samples: 0
+cropped_max_len: 512
+all_windows: true

@@ -1,0 +1,23 @@
+# Hard-negative rhythm-discriminative reward (journal/experiments/REWARD_PROBE.md, "Hard negatives"): GAPT 7 sets
+# seed 42 with the two hard-negative rhythm-D models (SLURM 6191760), against the MLE, GAPT seeds 42-44 and GAPT +
+# KD loss 1.0 seeds 42-44; windows of configs/custom_eval/rl_components_7sets_followup/.
+base_model: /hpcwork/thes2192/realchords/logs/my_logs/decoder_only/decoder.chord.7sets.seed=42.alpha=0.5_9n0268ae/step=9000.ckpt
+model:
+- mle_s42=base
+- gapt_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=42/actor.pth
+- gapt_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=43/actor.pth
+- gapt_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets.alpha=0.5.seed=44/actor.pth
+- gapt_kdloss_b1p0_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets_kdloss_b1p0.alpha=0.5.seed=42/actor.pth
+- gapt_kdloss_b1p0_s43=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets_kdloss_b1p0.alpha=0.5.seed=43/actor.pth
+- gapt_kdloss_b1p0_s44=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets_kdloss_b1p0.alpha=0.5.seed=44/actor.pth
+- gapt_hardneg_s42=/hpcwork/thes2192/realchords/logs/my_logs/rl/gapt_loo_7sets_hardneg_rhythmD.alpha=0.5.seed=42/actor.pth
+seed: 42
+dataset_name: pop909
+dataset_split: test
+save_dir: logs/custom_eval/rl_components_7sets_hardneg/pop909
+batch_size: 64
+num_batches: -1
+midi_samples: 0
+clamp2_samples: 0
+cropped_max_len: 512
+all_windows: true
