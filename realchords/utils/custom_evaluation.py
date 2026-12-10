@@ -468,16 +468,25 @@ def _paired_chord_metrics(
     sequence for the same melody: per-song (any dataset) and key-relative
     pooled (needs tonics; None if no sequence has one)."""
     out: Dict[str, Optional[float]] = {}
+    # A collapsed model can have no chord onset at all (e.g. one chord held from frame 0 without an onset,
+    # realchords_7sets_kd_only seed 43, 2026-12-10); its onset-weighted distribution is then empty and the
+    # distance undefined -> None instead of aborting the whole eval run.
+    def _or_none(fn, name):
+        try:
+            return fn()
+        except ValueError as e:
+            print(f"  {name}: {e} -> None")
+            return None
+
     for weighting in ("onset", "frame"):
-        out[f"chord_dist_wasserstein_per_song_{weighting}_vs_gt"] = (
-            per_song_chord_distribution_wasserstein(model_chords, gt_chords, weighting)[0]
-        )
+        out[f"chord_dist_wasserstein_per_song_{weighting}_vs_gt"] = _or_none(
+            lambda: per_song_chord_distribution_wasserstein(model_chords, gt_chords, weighting)[0],
+            f"per_song_{weighting}")
         if any(t is not None for t in tonics):
-            out[f"chord_dist_wasserstein_key_relative_{weighting}_vs_gt"] = (
-                key_relative_chord_distribution_wasserstein(
+            out[f"chord_dist_wasserstein_key_relative_{weighting}_vs_gt"] = _or_none(
+                lambda: key_relative_chord_distribution_wasserstein(
                     model_chords, gt_chords, tonics, weighting
-                )[0]
-            )
+                )[0], f"key_relative_{weighting}")
         else:
             out[f"chord_dist_wasserstein_key_relative_{weighting}_vs_gt"] = None
     return out
