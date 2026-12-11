@@ -115,3 +115,28 @@ def test_index_matches_brute_force_with_low_keys():
         for i, symbol in enumerate(SYMBOLS):
             voicings = LOOKUP.get(symbol) or LOOKUP.get(symbol.split("/")[0]) or []
             assert abs(fit[i] - brute_fit(voicings, keys, held, ceiling)) < 1e-6, (symbol, keys, held, ceiling)
+
+
+def test_gap_at_most_a_tenth():
+    # 2026-12-10: F2 under F4 Ab4 Db5, and E3 under A5 C#6 F#6, left empty octaves; in the
+    # sounding chord no two adjacent notes more than a major tenth (16) apart unless both are keys
+    assert completion_added([53, 56, 61], [41], [41], None) == [53, 56, 61]    # F3: an octave
+    assert completion_added([56, 61, 65], [41], [41], None) is None            # bass Ab, not F
+    assert completion_added([57, 60, 65], [41], [41], None) is None            # Am-ish: bass A
+    assert completion_added([65, 68, 73], [41], [41], None) is None            # F4: two octaves
+    assert completion_added([41, 57, 60], [41], [41], None) == [57, 60]        # A3 = +16: allowed
+    assert completion_added([41, 58, 61], [41], [41], None) is None            # Bb3 = +17: one too far
+    assert completion_added([41, 60, 65], [41], [41], None) is None            # C4 = +19: too far
+    # keys from C3 up: the voicing sounds as stored
+    assert completion_added([52, 81, 85, 90], [52], [52], None) is None        # E3 ... A5: 29
+    assert completion_added([52, 57, 61, 66], [52], [52], None) == [57, 61, 66]
+    assert completion_added([48, 52, 55, 72], [48, 72], [48, 72], None) is None   # G3 -> C5 (17), G3 is the agent's
+    assert completion_added([48, 72, 76, 79], [48, 72], [48, 72], None) == [76, 79]  # C3 -> C5: both keys, exempt
+    assert completion_added([48, 52, 55, 60, 76], [48], [48], None) == [52, 55, 60, 76]  # C4 -> E5 = 16: allowed
+    assert completion_added([48, 52, 55, 60, 77], [48], [48], None) is None    # C4 -> F5 = 17
+    idx = VoicingFitIndex(SYMBOLS, LOOKUP)
+    for keys in ([41], [36, 40], [38, 45], [52], [48, 72], [41, 50], [36, 60]):
+        fit = idx.fit(keys, keys, None)
+        for i, symbol in enumerate(SYMBOLS):
+            voicings = LOOKUP.get(symbol) or LOOKUP.get(symbol.split("/")[0]) or []
+            assert abs(fit[i] - brute_fit(voicings, keys, keys, None)) < 1e-6, (symbol, keys)

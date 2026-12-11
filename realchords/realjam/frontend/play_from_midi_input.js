@@ -1149,6 +1149,11 @@ const VOICING_DEFAULT_CEILING = 69;  // A4: the ceiling with no recent melody (a
 const VOICING_MIN_SPAN = 12;  // lowest to highest note at least an octave (no close triads)
 const VOICING_LOW_REGISTER = 48;  // below C3 ...
 const VOICING_LOW_MIN_INTERVAL = 7;  // ... adjacent notes at least a fifth apart
+// In the chord that sounds (the performer's keys and the agent's notes), two
+// adjacent notes at most a major tenth apart, unless both are the performer's
+// (2026-12-10: F2 under F4 Ab4 Db5, and E3 under A5 C#6 F#6, left empty
+// octaves). As realjam/voicing_fit.py (gap_ok)
+const VOICING_MAX_GAP = 16;
 const VOICING_LOWEST = 36;  // C2: nothing lower (2026-11-18)
 const VOICING_PRELOAD = 8;  // complete mode: the top candidates' voicings fetched ahead
 const BASS_LINE_VOICING_FLOOR = 55;     // G3, as on the server
@@ -1668,6 +1673,100 @@ function onAgentPedal(value) {
   setAgentGate(down || gateKeyHeld);
 }
 
+/*
+ * USB foot pedal (2026-12-10): the Disklavier's own pedals move the hammers
+ * and dampers, so an Elgato Stream Deck Pedal does the left pedal's job. Read
+ * with WebHID (Chrome / Edge). Each press and release sends input report 1,
+ * 7 data bytes "00 03 00 L M R 00" (bytes 3-5: left / middle / right, 1 =
+ * down; checked on this pedal 2026-12-10). Any of the three counts as the
+ * left pedal held, so it goes through onAgentPedal like CC 67.
+ */
+const FOOT_PEDAL_FILTERS = [{ vendorId: 0x0fd9, productId: 0x0086 }];
+const FOOT_PEDAL_REPORT_ID = 1;
+const FOOT_PEDAL_FIRST_BYTE = 3;
+const FOOT_PEDAL_COUNT = 3;
+let footPedalDevice = null;
+let footPedalDown = false;
+let footPedalButton = null;
+let footPedalStatus = null;
+
+function isFootPedal(device) {
+  return FOOT_PEDAL_FILTERS.some(f => device.vendorId === f.vendorId && device.productId === f.productId);
+}
+
+function onFootPedalReport(event) {
+  const data = event.data;
+  if (event.reportId !== FOOT_PEDAL_REPORT_ID ||
+      data.byteLength < FOOT_PEDAL_FIRST_BYTE + FOOT_PEDAL_COUNT) return;
+  let down = false;
+  for (let i = 0; i < FOOT_PEDAL_COUNT; i++) {
+    if (data.getUint8(FOOT_PEDAL_FIRST_BYTE + i)) down = true;
+  }
+  if (down === footPedalDown) return;
+  footPedalDown = down;
+  logPedal('foot', down ? 127 : 0);
+  onAgentPedal(down ? 127 : 0);
+}
+
+function showFootPedalStatus(text) {
+  if (!footPedalStatus) return;
+  footPedalStatus.textContent = text ||
+    (footPedalDevice ? `connected (${footPedalDevice.productName})` : 'not connected');
+  if (footPedalButton) footPedalButton.textContent = footPedalDevice ? 'Reconnect' : 'Connect';
+}
+
+async function openFootPedal(device) {
+  if (!device) return;
+  try {
+    if (!device.opened) await device.open();
+  } catch (err) {
+    console.error('foot pedal: open failed', err);
+    showFootPedalStatus('could not open (in use by another program?)');
+    return;
+  }
+  if (footPedalDevice && footPedalDevice !== device) {
+    footPedalDevice.removeEventListener('inputreport', onFootPedalReport);
+  }
+  footPedalDevice = device;
+  device.removeEventListener('inputreport', onFootPedalReport);
+  device.addEventListener('inputreport', onFootPedalReport);
+  showFootPedalStatus();
+}
+
+/** Release the pedal's hold if it goes away mid-press */
+function footPedalGone() {
+  footPedalDevice = null;
+  if (footPedalDown) {
+    footPedalDown = false;
+    onAgentPedal(0);
+  }
+  showFootPedalStatus();
+}
+
+function initFootPedal() {
+  footPedalButton = document.getElementById('foot-pedal-button');
+  footPedalStatus = document.getElementById('foot-pedal-status');
+  if (!footPedalButton) return;
+  if (!('hid' in navigator)) {
+    footPedalButton.disabled = true;
+    showFootPedalStatus('needs Chrome or Edge (WebHID)');
+    return;
+  }
+  footPedalButton.addEventListener('click', async () => {
+    footPedalButton.blur();  // keep space for the chord trigger
+    try {
+      const devices = await navigator.hid.requestDevice({ filters: FOOT_PEDAL_FILTERS });
+      await openFootPedal(devices[0]);
+    } catch (err) {
+      console.error('foot pedal: request failed', err);
+    }
+  });
+  // A pedal granted before is opened without asking again
+  navigator.hid.getDevices().then(devices => openFootPedal(devices.find(isFootPedal)));
+  navigator.hid.addEventListener('connect', e => { if (isFootPedal(e.device)) openFootPedal(e.device); });
+  navigator.hid.addEventListener('disconnect', e => { if (e.device === footPedalDevice) footPedalGone(); });
+}
+
 /**
  * Complete mode, test setting (2026-11-25): ask the model only at a press
  * (space or a chord gesture), no background requests -- so each press waits
@@ -2166,8 +2265,9 @@ async function completionVoicing(symbol) {
  * least a fifth above the highest low key and from C3 up -- so C2 E2 is
  * completed by any C voicing, played higher, not only by the rare stored
  * voicings that contain C2 and E2. Added notes may not lie on another held
- * key or above the ceiling. Must match realjam/voicing_fit.py
- * (completion_added).
+ * key or above the ceiling, and in the chord that sounds no two adjacent
+ * notes are more than a major tenth apart unless both are keys
+ * (completionGapOk). Must match realjam/voicing_fit.py (completion_added).
  * @param {Array<number>} pitches - the stored voicing
  * @param {Array<number>} keys - the performer's chord keys
  * @param {Set<number>} held - every key held now
@@ -2190,7 +2290,23 @@ function completionAdded(pitches, keys, held, ceiling) {
     if (!added.length) return null;
   }
   if (!added.every(p => !held.has(p) && (ceiling === null || p <= ceiling))) return null;
+  if (!completionGapOk(keys, added)) return null;
   return added.sort((a, b) => a - b);
+}
+
+/**
+ * No two adjacent notes of the sounding chord (keys and added notes) more than
+ * VOICING_MAX_GAP apart, unless both are the performer's keys. As gap_ok in
+ * realjam/voicing_fit.py.
+ */
+function completionGapOk(keys, added) {
+  const own = new Set(keys);
+  const notes = [...new Set([...keys, ...added])].sort((a, b) => a - b);
+  for (let i = 1; i < notes.length; i++) {
+    const a = notes[i - 1], b = notes[i];
+    if (b - a > VOICING_MAX_GAP && !(own.has(a) && own.has(b))) return false;
+  }
+  return true;
 }
 
 /**
@@ -3246,9 +3362,9 @@ function logPlayedNote(part, pitch, on, velocity, audioTime, lead = 0) {
   });
 }
 
-/** Log an incoming pedal value (CC 64 damper, 66 sostenuto, 67 soft) */
+/** Log an incoming pedal value (CC 64 damper, 66 sostenuto, 67 soft; 'foot' = the USB foot pedal, 0 or 127) */
 function logPedal(cc, value) {
-  if (!curSession || !curSession.pedalLog || ![64, 66, 67].includes(cc)) return;
+  if (!curSession || !curSession.pedalLog || ![64, 66, 67, 'foot'].includes(cc)) return;
   const t = transportSecondsAt();
   curSession.pedalLog.push({ t: Math.round(t * 1000) / 1000,
     frame: Math.round(sessionFrameAt(t) * 100) / 100, cc, value });
@@ -4274,6 +4390,7 @@ async function initializeMIDIReader(visual_arg) {
   chordTimingSelect = document.getElementById('chord-timing-select');
   chordTimingInfo = document.getElementById('chord-timing-info');
   queryOnPressCheck = document.getElementById('query-on-press-check');
+  initFootPedal();
   agentGateCheck = document.getElementById('agent-gate-check');
   agentGateCheck.addEventListener('change', () => {
     // Switching the gate on or off mid-session lets the agent in or out now

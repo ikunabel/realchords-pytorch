@@ -275,6 +275,22 @@ const check = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); 
   run('onAgentPedal(100)'); run('gateKeyUp()'); const v3 = run('agentGateHeld');      // V up, pedal down
   run('onAgentPedal(0)'); const v4 = run('agentGateHeld');
   check('V key holds the gate; pedal and V combine', v1 && v2 && v3 && !v4);
+  // 7c. USB foot pedal (WebHID report 1, data "00 03 00 L M R 00"): any pedal holds the gate like CC 67
+  run('setAgentGate(false); leftPedalDown = false; gateKeyHeld = false; footPedalDown = false');
+  const foot = (l, m, r, id = 1) =>
+    run(`onFootPedalReport({ reportId: ${id}, data: new DataView(new Uint8Array([0, 3, 0, ${l}, ${m}, ${r}, 0]).buffer) })`);
+  if (!S().pedalLog) S().pedalLog = [];
+  const logBefore = S().pedalLog.length;
+  foot(0, 1, 0); const f1 = run('agentGateHeld');
+  foot(0, 0, 0); const f2 = run('agentGateHeld');
+  foot(1, 0, 1); foot(0, 0, 1); const f3 = run('agentGateHeld');  // left up, right still down
+  foot(0, 0, 0); const f4 = run('agentGateHeld');
+  foot(1, 0, 0, 2); const f5 = run('agentGateHeld');               // another report id: ignored
+  const footLog = S().pedalLog.slice(logBefore);
+  check('foot pedal: any of the three holds the gate, other reports ignored', f1 && !f2 && f3 && !f4 && !f5);
+  check('foot pedal: presses logged as cc "foot" 127 / 0',
+    footLog.length === 4 && footLog.every(p => p.cc === 'foot') &&
+    footLog.map(p => p.value).join() === '127,0,127,0');
   // 8. Gate switched off (checkbox unchecked): agent always in
   run('agentGateCheck.checked = false');
   down(60); down(64); await advance(100);

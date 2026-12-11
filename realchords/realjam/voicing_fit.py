@@ -30,6 +30,11 @@ VOICING_LOWEST = 36           # C2: nothing lower
 VOICING_MIN_SPAN = 12         # lowest to highest at least an octave
 VOICING_LOW_REGISTER = 48     # below C3 ...
 VOICING_LOW_MIN_INTERVAL = 7  # ... adjacent notes at least a fifth apart
+# In the chord that sounds (the performer's keys and the agent's notes), two
+# adjacent notes at most a major tenth apart, unless both are the performer's
+# (2026-12-10, user: F2 under F4 Ab4 Db5, and E3 under A5 C#6 F#6, left
+# empty octaves)
+VOICING_MAX_GAP = 16
 
 
 def register_exempt_notes(pitches: Sequence[int]) -> List[int]:
@@ -70,7 +75,9 @@ def completion_added(pitches: Sequence[int], keys: Sequence[int], held: Sequence
     adds only the voicing's notes at least a fifth above the highest low key
     and from C3 up (so C2 E2 can be completed by any C voicing, played higher,
     instead of only by the rare stored voicings with C2 and E2). Added notes may
-    not lie on another held key or above `ceiling`.
+    not lie on another held key or above `ceiling`, and in the chord that sounds
+    (keys and added notes) no two adjacent notes are more than a major tenth
+    apart unless both are keys (gap_ok).
     """
     keys, held = list(keys), set(held)
     low = [k for k in keys if k < VOICING_LOW_REGISTER]
@@ -90,7 +97,17 @@ def completion_added(pitches: Sequence[int], keys: Sequence[int], held: Sequence
             return None
     if any(p in held or (ceiling is not None and p > ceiling) for p in added):
         return None
+    if not gap_ok(keys, added):
+        return None
     return sorted(added)
+
+
+def gap_ok(keys: Sequence[int], added: Sequence[int]) -> bool:
+    """No two adjacent notes of the sounding chord (keys and added notes) more
+    than VOICING_MAX_GAP apart, unless both are the performer's keys."""
+    own = set(keys)
+    notes = sorted(own | set(added))
+    return all(b - a <= VOICING_MAX_GAP or (a in own and b in own) for a, b in zip(notes, notes[1:]))
 
 
 def low_key_floor(low_keys: Sequence[int]) -> int:
@@ -121,7 +138,7 @@ class VoicingFitIndex:
             A slash chord without voicings uses its base chord's, as the page
             does (completionVoicing).
         """
-        chord, count, lo, hi, need_lo, need_hi, pcm, low_pc = [], [], [], [], [], [], [], []
+        chord, count, lo, hi, need_lo, need_hi, pcm, low_pc, rows = [], [], [], [], [], [], [], [], []
         total = np.zeros(len(symbols))
         for i, symbol in enumerate(symbols):
             voicings = lookup.get(symbol) or []
@@ -140,6 +157,7 @@ class VoicingFitIndex:
                 need_hi.append(n[1])
                 pcm.append(sum(1 << pc for pc in {p % 12 for p in v["pitches"]}))
                 low_pc.append(min(v["pitches"]) % 12)
+                rows.append(sorted(set(v["pitches"])))
                 total[i] += v["count"]
         self.n = len(symbols)
         self.chord = np.array(chord, dtype=np.int64)
@@ -151,6 +169,11 @@ class VoicingFitIndex:
         self.pcm = np.array(pcm, dtype=np.int64)  # pitch classes (12 bits)
         self.low_pc = np.array(low_pc, dtype=np.int64)  # pitch class of the lowest note
         self.total = total
+        # Each voicing's notes, sorted, padded with -1 (the gap rule, gap_ok)
+        width = max((len(r) for r in rows), default=1)
+        self.pitches = np.full((len(rows), width), -1, dtype=np.int16)
+        for j, r in enumerate(rows):
+            self.pitches[j, :len(r)] = r
 
     def fit(self, keys: Sequence[int], held: Sequence[int], ceiling: Optional[int]) -> List[float]:
         """fit(chord) for every vocabulary chord, in the symbols' order.
@@ -184,7 +207,34 @@ class VoicingFitIndex:
                         & ((self.lo & high_lo) == high_lo) & ((self.hi & high_hi) == high_hi)
                         & ((add_lo | add_hi) != 0)
                         & ((add_lo & forbid_lo) == 0) & ((add_hi & forbid_hi) == 0))
+        rows = np.flatnonzero(playable)  # the gap rule only where everything else passed
+        playable[rows] = self._gaps_ok(self.pitches[rows], keys, low)
         weight = np.bincount(self.chord, weights=self.count * playable, minlength=self.n)
         with np.errstate(divide="ignore", invalid="ignore"):
             share = np.where(self.total > 0, weight / self.total, 0.0)
         return [round(float(x), 6) for x in share]
+
+    @staticmethod
+    def _gaps_ok(P: np.ndarray, keys: List[int], low: List[int]) -> np.ndarray:
+        """gap_ok for the voicings in P (sorted notes, padded with -1), given the keys (vectorised).
+
+        Without low keys the sounding chord is the voicing itself (it contains
+        the keys). With low keys it is the keys plus the voicing's notes from
+        low_key_floor up, a tail of its sorted notes: the gaps to check are the
+        tail's own and the one from the highest key below the tail to its
+        first note. Gaps between two keys are exempt.
+        """
+        valid = P >= 0
+        is_key = np.isin(P, keys) & valid
+        floor = low_key_floor(low) if low else -1
+        tail = valid & (P >= floor)
+        wide = (P[:, 1:] - P[:, :-1]) > VOICING_MAX_GAP
+        bad = (tail[:, :-1] & tail[:, 1:] & wide & ~(is_key[:, :-1] & is_key[:, 1:])).any(axis=1)
+        if low:
+            below_top = max([k for k in keys if k < floor])
+            first = np.minimum((valid & ~tail).sum(axis=1), P.shape[1] - 1)[:, None]
+            f = np.take_along_axis(P, first, axis=1)[:, 0]
+            f_tail = np.take_along_axis(tail, first, axis=1)[:, 0]
+            f_key = np.take_along_axis(is_key, first, axis=1)[:, 0]
+            bad |= f_tail & ~f_key & ((f - below_top) > VOICING_MAX_GAP)
+        return ~bad

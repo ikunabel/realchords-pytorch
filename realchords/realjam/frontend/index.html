@@ -103,6 +103,10 @@
           <div class="ctl"><input id="agent-gate-check" type="checkbox" checked="checked" /></div>
         </div>
         <div class="row">
+          <label for="foot-pedal-button" title="USB foot pedal (Elgato Stream Deck Pedal), read with WebHID (Chrome or Edge). Any of its three pedals acts like the Disklavier's left pedal: in triggered mode it plays the scheduled chord, in complete mode it lets the agent in. It replaces the Disklavier's own pedals, which move the hammers and dampers. Connect once; the browser remembers it.">Foot pedal (USB)</label>
+          <div class="ctl"><button id="foot-pedal-button" type="button">Connect</button> <span id="foot-pedal-status" class="slider-value">not connected</span></div>
+        </div>
+        <div class="row">
           <label for="query-on-press-check" title="Complete mode, for testing responsiveness: the model is asked only when you press space or play a chord, never in the background. Each press then waits exactly one model round trip.">Ask model only at a press</label>
           <div class="ctl"><input id="query-on-press-check" type="checkbox" /></div>
         </div>
