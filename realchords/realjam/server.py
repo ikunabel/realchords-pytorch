@@ -20,8 +20,19 @@ base_dir = os.path.dirname(os.path.abspath(__file__))
 frontend_dir = os.path.join(base_dir, "frontend")
 
 app = flask.Flask(__name__, static_url_path="", static_folder=frontend_dir)
-# Session logs: the repo's logs/realjam, whichever directory the server runs from
-SESSION_LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(base_dir)), "logs", "realjam")
+# Session logs: logs/realjam in the realchords-pytorch checkout this file is in,
+# whichever directory the server runs from. If it runs from an installed copy
+# (site-packages, no checkout around it), logs/realjam under the directory it
+# was started from instead -- never inside site-packages (2026-12-11).
+# --log_dir overrides both; the path is printed at start-up.
+def _default_session_log_dir() -> str:
+    repo = os.path.dirname(os.path.dirname(base_dir))
+    if os.path.exists(os.path.join(repo, "setup.py")) or os.path.isdir(os.path.join(repo, ".git")):
+        return os.path.join(repo, "logs", "realjam")
+    return os.path.join(os.getcwd(), "logs", "realjam")
+
+
+SESSION_LOG_DIR = _default_session_log_dir()
 
 agent: agent_interface.Agent = None
 
@@ -240,20 +251,56 @@ def set_voicing_lookup() -> str:
 
 @app.post("/session_log")
 def save_session_log() -> str:
-    """Save a finished session's JSON to logs/realjam/ (SESSION_LOG_DIR).
+    """Save a session's JSON to logs/realjam/ (SESSION_LOG_DIR).
 
     The browser can't choose where a download goes, so the page sends the
     session here instead (it falls back to a download if this fails). The
     file name comes from the page ("GenJam Session - <start> <settings>"),
-    reduced to safe characters so it can't leave the directory.
+    reduced to safe characters so it can't leave the directory. Since
+    2026-12-11 the page also autosaves the running session every 10 s to the
+    same name; "participant" (the opening page's field) picks a subfolder,
+    and "replaces" names an earlier save of the same session to remove when
+    its name changed. Written to a temporary file and renamed, so a crash
+    mid-write can't leave a broken log.
     """
-    payload = flask.request.get_json()
-    name = re.sub(r"[^A-Za-z0-9 ._+=-]", "_", str(payload.get("name", ""))).strip(" .")[:200]
-    os.makedirs(SESSION_LOG_DIR, exist_ok=True)
-    path = os.path.join(SESSION_LOG_DIR, name or "GenJam Session")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload["session"], f)
-    return json.dumps({"path": path})
+    def safe_name(value: object) -> str:
+        return re.sub(r"[^A-Za-z0-9 ._+=-]", "_", str(value or "")).strip(" .")[:200]
+
+    # Since 2026-12-11 the body is the session itself and name / participant /
+    # replaces come in the query string, so the bytes are written without
+    # parsing (re-serialising a 1.1 MB session took 77 ms, during which no
+    # chord request is answered). The older {name, session} body still works.
+    args = flask.request.args
+    if "name" in args:
+        meta, data = args, flask.request.get_data()
+    else:
+        meta = flask.request.get_json()
+        data = json.dumps(meta["session"]).encode("utf-8")
+    participant = re.sub(r"[^A-Za-z0-9_-]", "_", str(meta.get("participant") or "")).strip("_")[:40]
+    log_dir = os.path.join(SESSION_LOG_DIR, participant) if participant else SESSION_LOG_DIR
+    os.makedirs(log_dir, exist_ok=True)
+    name = safe_name(meta.get("name")) or "GenJam Session"
+    path = os.path.join(log_dir, name)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+    replaces = safe_name(meta.get("replaces"))
+    if replaces and replaces != name:
+        for old in (os.path.join(log_dir, replaces), os.path.join(log_dir, replaces) + ".mid"):
+            if os.path.isfile(old):
+                os.remove(old)
+    # The save at Stop (complete=1) also writes <log>.mid: participant and agent
+    # tracks (realjam/session_midi.py). Not for autosaves (parsing costs time
+    # the server can't answer chord requests); a failure never loses the log.
+    midi_path = None
+    if str(meta.get("complete", "")) in ("1", "true", "True"):
+        try:
+            from realchords.realjam.session_midi import write_session_midi
+            midi_path = write_session_midi(json.loads(data), path + ".mid")
+        except Exception as e:  # noqa: BLE001
+            print(f"Could not write the session MIDI for {path}: {e}")
+    return json.dumps({"path": path, "midi": midi_path})
 
 
 @app.post("/play")
@@ -376,7 +423,7 @@ def chord_candidates() -> str:
 
 
 def main() -> None:
-    global agent, song_catalogue_index, song_record_index
+    global agent, song_catalogue_index, song_record_index, SESSION_LOG_DIR
 
     parser = argparse.ArgumentParser(description="Run the RealJam server")
     parser.add_argument(
@@ -387,6 +434,12 @@ def main() -> None:
     )
     parser.add_argument(
         "--ssl", action="store_true", help="Enable SSL with adhoc certificate"
+    )
+    parser.add_argument(
+        "--log_dir",
+        type=str,
+        default=None,
+        help=f"Where session logs are written (default: {SESSION_LOG_DIR})",
     )
     parser.add_argument(
         "--onnx", action="store_true", help="Use ONNX model instead of PyTorch"
@@ -408,6 +461,9 @@ def main() -> None:
         ),
     )
     args = parser.parse_args()
+    if args.log_dir:
+        SESSION_LOG_DIR = os.path.abspath(args.log_dir)
+    print(f"Session logs go to {SESSION_LOG_DIR}")
     if args.onnx and args.mlx:
         parser.error("--onnx and --mlx cannot be used together")
 

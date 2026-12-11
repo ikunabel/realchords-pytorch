@@ -10,6 +10,16 @@ let visual, chordSynth, melodySynth, metronome, webMIDIInputs, instrumentMap;
 let mouseDown = false, compKeyboardOctave = 4, keysToNotes, heldNotes = {};
 let metronomeStatus = false, metronomeEvents = [], metronomeFreq = 'beat';
 let curSession, lastSession, recorder, curAudioRecording;
+
+// Session logs (2026-12-11, for the user study): every AUTOSAVE_MS the running
+// session is written to the server, overwriting one file, so a crash or a
+// closed tab loses at most that much; Stop writes it a last time (complete:
+// true). The participant typed on the opening page goes into every log and
+// picks its folder, logs/realjam/<participant>/.
+const AUTOSAVE_MS = 10000;
+let autosaveTimer = null;
+let sessionSaveChain = Promise.resolve();  // one save at a time, in order
+let participantInput;
 let playBtn, metronomeBtn, bpmInput, timeSigInput, metronomeFreqBtn,
   interfaceSelect, liveSessionBtn, temperatureInput, silenceInput,
   lookaheadInput, commitaheadInput, modelSelect, chordInstSelect,
@@ -150,39 +160,101 @@ function showMainScreen() {
  * to a browser download if the server can't be reached.
  */
 async function saveSessionRecording() {
-  if (!downloadSessionCheck.checked) {
+  if (!downloadSessionCheck.checked || !lastSession) {
     return;
   }
-  const name = `GenJam Session - ${lastSession.startTime} ${lastSession.description}`;
-  const json = JSON.stringify(lastSession);
-  try {
-    const result = await fetch(`${window.location.origin}/session_log`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: `{"name": ${JSON.stringify(name)}, "session": ${json}}`,
-    });
-    if (!result.ok) throw new Error(`server answered ${result.status}`);
-    console.log('Session saved to', (await result.json()).path);
-    return;
-  } catch (e) {
-    console.warn('Could not save the session on the server, downloading it instead', e);
-  }
+  lastSession.complete = true;
+  const session = lastSession;
+  const saved = await queueSessionSave(session);
+  if (saved) return;
+  console.warn('Could not save the session on the server, downloading it instead');
+  const json = JSON.stringify(session);
   const blob = new Blob([json], { type: 'text/plain' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   document.body.appendChild(a);
   a.style = 'display: none';
   a.href = url;
-  a.download = name;
+  a.download = sessionLogName(session);
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** The settings part of a session log's file name */
+function sessionDescription(session) {
+  return `sic${showChordsCheck.checked}_bpm${bpmInput.value}_met${metronomeStatus}_la${lookaheadInput.value}_com${commitaheadInput.value}_sil${silenceInput.value}_temp${temperatureInput.value}_voic${customVoicingsCheck.checked ? 'db' + voicingTemperatureInput.value : 'block'}_lag${session.inputLagMs}_timing${chordTimingSelect.value}${session.queryOnPress ? '_onpress' : ''}_${session.model || modelSelect.value}`;
+}
+
+function sessionLogName(session) {
+  return `GenJam Session - ${session.startTime} ${session.description}`;
+}
+
+/** The participant typed on the opening page ('' if none) */
+function participantId() {
+  return participantInput ? participantInput.value.trim() : '';
+}
+
+/**
+ * Write a session to the server (POST /session_log): a snapshot taken now,
+ * sent after any save still under way, so an older autosave can never land
+ * after a newer save. If the file name changed since the last save (a setting
+ * changed), the server removes the old file. Resolves true if saved.
+ */
+function queueSessionSave(session) {
+  // A snapshot of the session now; the file it replaces is the last one
+  // queued for this session (the server ignores it if that save failed)
+  const name = sessionLogName(session);
+  const previous = session._queuedName;
+  Object.defineProperty(session, '_queuedName', { value: name, writable: true, enumerable: false });
+  // The session itself is the body and the file details go in the URL, so
+  // the server writes the bytes without parsing them (77 ms -> a few ms for
+  // a 1.1 MB session; the server answers one request at a time)
+  const query = new URLSearchParams({ name, participant: session.participant || '',
+    replaces: previous && previous !== name ? previous : '', complete: session.complete ? '1' : '0' });
+  const body = JSON.stringify(session);
+  const complete = !!session.complete;
+  const run = async () => {
+    try {
+      const result = await fetch(`${window.location.origin}/session_log?${query}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+      });
+      if (!result.ok) throw new Error(`server answered ${result.status}`);
+      if (complete) console.log('Session saved to', (await result.json()).path);
+      return true;
+    } catch (e) {
+      console.warn('Session save failed', e);
+      return false;
+    }
+  };
+  const done = sessionSaveChain.then(run);
+  sessionSaveChain = done.catch(() => false);
+  return done;
+}
+
+/** Write the running session (every AUTOSAVE_MS); the last save, at Stop, sets complete */
+function autosaveSession() {
+  const session = curSession;
+  if (!session || !downloadSessionCheck.checked) return;
+  session.description = sessionDescription(session);
+  const lookupSelect = document.getElementById('voicing-lookup-select');
+  session.voicingLookup = lookupSelect && lookupSelect.value ? lookupSelect.value : null;
+  session.complete = false;
+  session.autosavedAt = Date.now();
+  queueSessionSave(session);
+}
+
+function stopAutosave() {
+  if (autosaveTimer !== null) clearInterval(autosaveTimer);
+  autosaveTimer = null;
 }
 
 /** Start or stop a live session */
 function toggleLiveSession() {
   if (curSession) {
+    stopAutosave();
+    closeOpenNotes(curSession);
     lastSession = curSession;
-    lastSession.description = `sic${showChordsCheck.checked}_bpm${bpmInput.value}_met${metronomeStatus}_la${lookaheadInput.value}_com${commitaheadInput.value}_sil${silenceInput.value}_temp${temperatureInput.value}_voic${customVoicingsCheck.checked ? 'db' + voicingTemperatureInput.value : 'block'}_lag${lastSession.inputLagMs}_timing${chordTimingSelect.value}${lastSession.queryOnPress ? '_onpress' : ''}_${lastSession.model || modelSelect.value}`;
+    lastSession.description = sessionDescription(lastSession);
     const lookupSelect = document.getElementById('voicing-lookup-select');
     lastSession.voicingLookup = lookupSelect && lookupSelect.value ? lookupSelect.value : null;
     curSession = undefined;
@@ -269,7 +341,11 @@ function startSession(options = {}) {
     inputLagMs: inputLagMs(),  // taken off the performer's key times, see performerFrame
     queryOnPress: queryOnPress(),  // complete mode: model asked only at presses
     audioLatency: audioLatencyInfo(),  // {base, output} in s, as the browser reports them
+    participant: participantId(),  // typed on the opening page; picks the log folder
+    complete: false,  // true once Stop has saved it; false in an autosave
   };
+  stopAutosave();
+  autosaveTimer = setInterval(autosaveSession, AUTOSAVE_MS);
   liveSessionBtn.textContent = 'Stop Live Session';
   showChordsCheck.disabled = true;
   bpmInput.disabled = true;
@@ -3381,11 +3457,44 @@ function logPlayedNote(part, pitch, on, velocity, audioTime, lead = 0) {
   const t = transportSecondsAt(audioTime);
   const vel = typeof velocity === 'number'
     ? Math.round(velocity <= 1 ? velocity * 127 : velocity) : null;
-  curSession.playedNotes.push({
+  const entry = {
     t: Math.round(t * 1000) / 1000,
     frame: Math.round(sessionFrameAt(t + lead) * 100) / 100,
     pitch, on, velocity: on ? vel : 0, part,
-    out: midiChordOut ? 'midi' : 'synth',
+  };
+  // Where the agent's note went; the performer's keys come in from the piano
+  // (2026-12-11: no 'out' on them, it described the agent's output setting)
+  if (part !== 'performer') entry.out = midiChordOut ? 'midi' : 'synth';
+  curSession.playedNotes.push(entry);
+}
+
+/**
+ * At Stop: an "off" for every note still sounding and a 0 for every pedal
+ * still down, marked atStop, so every note in the log has its end (keys held
+ * and agent notes sounding at Stop had none before 2026-12-11).
+ * @param {Object} session - the session being stopped (still curSession)
+ */
+function closeOpenNotes(session) {
+  if (!session || !session.playedNotes) return;
+  const open = new Map();  // "part|pitch" -> notes on minus off
+  session.playedNotes.forEach(n => {
+    const key = `${n.part}|${n.pitch}`;
+    open.set(key, (open.get(key) || 0) + (n.on ? 1 : -1));
+  });
+  open.forEach((count, key) => {
+    const [part, pitch] = key.split('|');
+    for (let i = 0; i < count; i++) {
+      logPlayedNote(part, Number(pitch), false);
+      session.playedNotes[session.playedNotes.length - 1].atStop = true;
+    }
+  });
+  const lastPedal = new Map();
+  (session.pedalLog || []).forEach(e => lastPedal.set(e.cc, e.value));
+  lastPedal.forEach((value, cc) => {
+    if (value > 0) {
+      logPedal(cc, 0);
+      session.pedalLog[session.pedalLog.length - 1].atStop = true;
+    }
   });
 }
 
@@ -4363,6 +4472,13 @@ async function initializeMIDIReader(visual_arg) {
 
   // Set up button and input handlers
   playBtn = document.getElementById('play-btn');
+  participantInput = document.getElementById('participant-input');
+  if (participantInput) {
+    try { participantInput.value = localStorage.getItem('realjamParticipant') || ''; } catch (e) { /* no storage */ }
+    participantInput.addEventListener('input', () => {
+      try { localStorage.setItem('realjamParticipant', participantInput.value); } catch (e) { /* no storage */ }
+    });
+  }
   playBtn.addEventListener('click', showMainScreen);
   metronomeBtn = document.getElementById('metronome-button');
   metronomeBtn.addEventListener('click', toggleMetronome);

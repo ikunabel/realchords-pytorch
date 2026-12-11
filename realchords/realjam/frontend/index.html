@@ -22,6 +22,8 @@
     <h1>Generative Jamming</h1>
     <div class="splash-main">
       <p>Jam live with an AI accompanist!</p>
+      <div class="splash-participant"><label for="participant-input" title="Written into every session log of this page (field participant); the logs go to logs/realjam/&lt;participant&gt;/. Leave empty for logs/realjam/. Reload the page for the next participant.">Participant</label>
+        <input id="participant-input" type="text" maxlength="40" placeholder="e.g. P01" autocomplete="off" spellcheck="false" /></div>
       <button class="splash-button loading" id="play-btn" disabled autofocus>
         <span>Loading...</span>
       </button>

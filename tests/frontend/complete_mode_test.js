@@ -70,7 +70,17 @@ const VOCAB = [
 let fitTable = null;
 let tokenMapFails = false;
 const fitRequests = [];
+const sessionSaves = [];
+let saveDelayMs = 0;
 ctx.fetch = async (url, opts) => {
+  // Session logs (2026-12-11): record what would be written; optionally slow
+  if (url.includes('/session_log')) {
+    const q = new URLSearchParams(url.split('?')[1] || ''), sess = JSON.parse(opts.body);
+    if (saveDelayMs) await new Promise(r => ctx.setTimeout(r, saveDelayMs));
+    sessionSaves.push({ name: q.get('name'), participant: q.get('participant'), replaces: q.get('replaces'),
+      complete: sess.complete, notes: sess.noteHistory.length, midi: q.get('complete') });
+    return { ok: true, json: async () => ({ path: 'x' }) };
+  }
   if (url.includes('/chord_vocab')) return { ok: true, json: async () => VOCAB };
   // Model switch (2026-11-19): ids of the old model's vocabulary in the new one's
   if (url.includes('/chord_token_map')) {
@@ -716,6 +726,48 @@ const check = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); 
   }
   run('queryOnPressCheck = { checked: false }');
   windowMode = false; candsFor = () => CANDS; pOnsetFor = () => 0.5;
+  // Session autosave (2026-12-11): saves run in order, the final one last and
+  // complete; a renamed save replaces the earlier file; the participant is sent
+  run(`showChordsCheck = { checked: true }; bpmInput = { value: 80 }; lookaheadInput = { value: 4 };
+       commitaheadInput = { value: 4 }; silenceInput = { value: 8 }; customVoicingsCheck = { checked: true };`);
+  run(`participantInput = { value: ' P07 ' }; downloadSessionCheck = { checked: true };
+       curSession = { startTime: 123, inputLagMs: 30, queryOnPress: false, model: 'GAPT',
+                      participant: participantId(), noteHistory: [1], complete: false };`);
+  saveDelayMs = 50;
+  run('autosaveSession()');                       // slow: still under way at Stop
+  run('curSession.noteHistory.push(2); temperatureInput = { value: 0.5 }');  // a setting changes the name
+  run('stopAutosave(); lastSession = curSession; lastSession.description = sessionDescription(lastSession); ' +
+      'curSession = undefined; saveSessionRecording()');  // as toggleLiveSession does at Stop
+  for (let i = 0; i < 4; i++) await advance(100);  // each save starts in a microtask, then waits
+  const [auto, fin] = sessionSaves;
+  check('autosave: saves in order, each a snapshot; the final one complete with all notes',
+    sessionSaves.length === 2 && auto.complete === false && auto.notes === 1 && fin.complete === true && fin.notes === 2 &&
+    auto.midi === '0' && fin.midi === '1');  // only the save at Stop asks for the MIDI file
+  check('autosave: a renamed final save replaces the autosave file; participant sent, trimmed',
+    auto.name !== fin.name && fin.replaces === auto.name && auto.replaces === '' &&
+    auto.participant === 'P07' && fin.participant === 'P07');
+  saveDelayMs = 0;
+  run(`downloadSessionCheck = { checked: false }; curSession = { startTime: 9, noteHistory: [] }`);
+  run('autosaveSession()'); await advance(10);
+  check('autosave: nothing written with "download session" off', sessionSaves.length === 2);
+  // Stop closes what still sounds (2026-12-11): an off per open note, a 0 per pedal down,
+  // marked atStop; no 'out' on the performer's keys
+  run(`curSession = { startFrame: 0, playedNotes: [], pedalLog: [] }; midiChordOut = null`);
+  run(`logPlayedNote('performer', 60, true, 80); logPlayedNote('performer', 64, true, 80);
+       logPlayedNote('performer', 64, false); logPlayedNote('chord', 48, true, 40);
+       logPedal(64, 127); logPedal(67, 0)`);
+  run('closeOpenNotes(curSession)');
+  const pn = run('curSession.playedNotes'), pl = run('curSession.pedalLog');
+  const closed = pn.filter(n => n.atStop);
+  check('Stop: one off per note still sounding, marked atStop (performer C4, agent C3)',
+    closed.length === 2 && closed.every(n => !n.on) &&
+    closed.some(n => n.part === 'performer' && n.pitch === 60) && closed.some(n => n.part === 'chord' && n.pitch === 48));
+  check('Stop: pedal still down gets a 0, one already up gets nothing',
+    pl.filter(e => e.atStop).length === 1 && pl.at(-1).cc === 64 && pl.at(-1).value === 0);
+  check('performer keys carry no out field, agent notes do',
+    pn.filter(n => n.part === 'performer').every(n => !('out' in n)) &&
+    pn.filter(n => n.part === 'chord').every(n => n.out === 'synth'));
+  run('curSession = undefined');
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   process.exit(fails ? 1 : 0);
 })();

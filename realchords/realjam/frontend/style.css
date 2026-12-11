@@ -73,6 +73,32 @@ p {
   top: 330px;
 }
 
+/* Participant ID on the opening page (user study, 2026-12-11): its own line
+   between the sentence (p, top 330px) and the Play button */
+.splash-participant {
+  position: absolute;
+  left: 400px;
+  top: 390px;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.splash-participant input {
+  font-size: 18px;
+  width: 9em;
+  padding: 4px 8px;
+  color: white;
+  background-color: transparent;
+  border: 2px solid white;
+  border-radius: 4px;
+}
+
+.splash-participant input::placeholder {
+  color: rgba(255, 255, 255, 0.55);
+}
+
 .splash a:link, a:visited {
   color: white;
 }
