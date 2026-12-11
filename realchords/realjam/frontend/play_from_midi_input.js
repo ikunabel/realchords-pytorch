@@ -1883,20 +1883,47 @@ function melodyEventsBefore(session, frame) {
  * round trip). Falls back to the latest list if that fails.
  * @return {{candidates: Array|null, refetched: boolean}}
  */
+/**
+ * The frame whose distribution a press draws its chord from (2026-12-11,
+ * user: "leave the ands alone"): a press on the 16th after a beat ("e") uses
+ * that beat's, a press on the 16th before a beat ("a") the next beat's; beats
+ * and "ands" keep their own. The chord still goes in at the press frame.
+ * Why: in every corpus the 16ths next to a beat almost never carry a chord
+ * (0.00-0.02 of bars), and live presses there drew from a flat distribution
+ * 55-63% of the time (median 12.5 / 19.5 effective choices), against 37% on the
+ * "ands" (median 6.5), where real music does push chords (Hooktheory 6-8%) and
+ * the own distribution ranked the real chord at median 3 (journal/reference/
+ * REALJAM_CHORD_TIMING.md, "Snapping"; experiments/ONSET_TIMING.md,
+ * OFFBEAT_ANTICIPATION.md). Frames count 16ths from a bar line (startFrame 0).
+ */
+function snapFrame(frame) {
+  if (fpb !== 4) return frame;
+  const q = ((frame % fpb) + fpb) % fpb;
+  return q === 1 ? frame - 1 : q === 3 ? frame + 1 : frame;
+}
+
 async function candidatesForFrame(session, frame) {
-  // The press frame's own distribution, never a neighbour's (2026-11-25:
-  // choosing the neighbour with the most P(onset) was tried and taken out;
-  // options in journal/reference/REALJAM_CHORD_TIMING.md, Part 7). P(onset)
-  // at the press is passed on for the log.
-  const kept = session.candidateLists && session.candidateLists.get(frame);
-  if (kept && kept.notesBefore === melodyEventsBefore(session, frame)) {
-    return { candidates: kept.candidates, refetched: false, distFrame: frame,
-      pOnset: kept.pOnset, pOnsetPress: kept.pOnset };
+  // The snapped frame's distribution (snapFrame; before 2026-12-11 always the
+  // press frame's own -- the 2026-11-25 argmax-P(onset) choice among the
+  // neighbours was taken out, options in journal/reference/
+  // REALJAM_CHORD_TIMING.md). P(onset) at the press (when its list is at hand)
+  // and at the frame drawn from are both passed on for the log.
+  const src = snapFrame(frame);
+  const keptAt = f => {
+    const k = session.candidateLists && session.candidateLists.get(f);
+    return k && k.notesBefore === melodyEventsBefore(session, f) ? k : null;
+  };
+  const press = keptAt(frame);
+  const kept = keptAt(src);
+  if (kept) {
+    return { candidates: kept.candidates, refetched: false, distFrame: src,
+      pOnset: kept.pOnset, pOnsetPress: press ? press.pOnset : undefined };
   }
-  const fresh = await requestCandidates(session, frame, 'gesture');
-  const got = session.candidateLists && session.candidateLists.get(frame);
-  return { candidates: fresh || session.candidates, refetched: true, distFrame: frame,
-    pOnset: got ? got.pOnset : undefined, pOnsetPress: got ? got.pOnset : undefined };
+  const fresh = await requestCandidates(session, src, 'gesture');
+  const got = session.candidateLists && session.candidateLists.get(src);
+  const pressNow = src === frame ? got : keptAt(frame);
+  return { candidates: fresh || session.candidates, refetched: true, distFrame: src,
+    pOnset: got ? got.pOnset : undefined, pOnsetPress: pressNow ? pressNow.pOnset : undefined };
 }
 
 /**

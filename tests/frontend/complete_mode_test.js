@@ -528,7 +528,8 @@ const check = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); 
   timers.splice(0, timers.length, ...timers.filter(t => t.fn !== ctx.candidateLoop));
   run("setAgentGate(false); curSession.noteHistory = []; curSession.melodyKeys.clear();");
   nowMs = (Math.ceil(nowMs / frameMs) + 8) * frameMs; await advance(0);
-  const F = Math.round(nowMs / frameMs) + 2;
+  // On an "and": beats and "ands" draw from their own frame's list (snapFrame, 2026-12-11)
+  const F0 = Math.round(nowMs / frameMs) + 2, F = F0 + ((2 - (F0 % 4)) + 4) % 4;
   candsFor = f => (f === F ? AM_FIRST : CANDS);
   nowMs = (F - 1) * frameMs + 20; await advance(0);
   await run(`requestCandidates(curSession, ${F})`);      // the list for F (Am first), during F-1
@@ -583,7 +584,7 @@ const check = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); 
   check('input lag: capped at 150 ms', run('inputLagMs()') === 150);
   run('inputLagInput = undefined');
   // Space: the agent's own chord from the list for the frame of the press
-  const Sp = Math.round(nowMs / frameMs) + 4;
+  const Sp0 = Math.round(nowMs / frameMs) + 4, Sp = Sp0 + ((4 - (Sp0 % 4)) % 4);  // on a beat (snapFrame)
   candsFor = f => (f === Sp ? AM_FIRST : CANDS);
   nowMs = (Sp - 1) * frameMs + 20; await advance(0);
   await run(`requestCandidates(curSession, ${Sp})`);     // the list for Sp (Am first)
@@ -684,25 +685,36 @@ const check = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); 
     quiet && requests.length === reqBeforeOnPress + 1 && pressed.match === 'agent' && pressed.refetched === true &&
     typeof pressed.waitMs === 'number');
   run('spaceUp()'); await advance(10); run('setAgentGate(false); queryOnPressCheck = { checked: false }');
-  // P(onset) (2026-11-25): no snapping -- a press uses its own frame's
-  // distribution even where P(onset) is ~0, and logs that P(onset)
+  // Snapping (2026-12-11): a press on the 16th after a beat draws from that
+  // beat's list, on the 16th before a beat from the next beat's; beats and
+  // "ands" keep their own. The chord still goes in at the press frame.
   windowMode = true;
   run(`chordTimingSelect.value = 'complete'; queryOnPressCheck = { checked: true }`);
   if (S().completion || S().heldChord) { run('spaceUp()'); await advance(10); }
-  const P = Math.round(nowMs / frameMs) + 3;
   const NOISE_FIRST = CANDS.map(c => ({ ...c, prob: c.symbol === 'Cmaj7' ? 0.9 : 0.025 }));
-  candsFor = k => (k === P ? NOISE_FIRST : k === P + 1 ? AM_FIRST : CANDS);
-  pOnsetFor = k => (k === P + 1 ? 0.58 : k === P ? 0.00001 : 0.003);
-  nowMs = P * frameMs + 20; await advance(0);
-  const reqBeforeP = requests.length;
-  run('setAgentGate(true)'); run('spaceDown()'); await advance(50);
-  const pe = S().completionHistory.at(-1);
-  const askedP = requests.slice(reqBeforeP);
-  check('no snapping: a press at P(onset) ~0 uses its own frame\'s distribution and logs P(onset)',
-    pe.symbol === 'Cmaj7' && pe.distFrame === P && pe.pOnsetPress === 0.00001 &&
-    askedP.length === 1 && askedP[0].frame === P && askedP[0].back === 0);
-  run('spaceUp()'); await advance(10);
-  run('setAgentGate(false); queryOnPressCheck = { checked: false }');
+  const B0 = Math.round(nowMs / frameMs) + 4, B = B0 + ((4 - (B0 % 4)) % 4);  // a beat
+  const pressAt = async (frame, listFrame) => {
+    // the snapped-to frame (listFrame) has Am first, every other frame Cmaj7
+    candsFor = k => (k === listFrame ? AM_FIRST : NOISE_FIRST);
+    pOnsetFor = k => (k === listFrame ? 0.58 : 0.00001);
+    nowMs = frame * frameMs + 20; await advance(0);
+    const before = requests.length;
+    run('setAgentGate(true)'); run('spaceDown()'); await advance(50);
+    const e = S().completionHistory.at(-1), asked = requests.slice(before);
+    run('spaceUp()'); await advance(10); run('setAgentGate(false)');
+    return { e, asked };
+  };
+  for (const [label, frame, listFrame] of [['a beat', B, B], ['the 16th after a beat ("e")', B + 1, B],
+    ['an "and"', B + 2, B + 2], ['the 16th before a beat ("a")', B + 3, B + 4]]) {
+    const { e, asked } = await pressAt(frame, listFrame);
+    check(`snapping, press on ${label}: drawn from frame ${listFrame - B >= 0 ? '+' : ''}${listFrame - B} (the ` +
+      `${listFrame === frame ? 'own' : 'snapped'} list), written at the press frame, P(onset) logged`,
+      e.symbol === 'Am' && e.frame === frame && e.distFrame === listFrame && e.pOnset === 0.58 &&
+      // asked for the drawn-from frame, or reused its kept list (the "e" after the beat's press)
+      (e.refetched ? asked.length === 1 && asked[0].frame === listFrame && asked[0].back === 0 : asked.length === 0) &&
+      (listFrame === frame ? e.pOnsetPress === 0.58 : e.pOnsetPress === undefined));
+  }
+  run('queryOnPressCheck = { checked: false }');
   windowMode = false; candsFor = () => CANDS; pOnsetFor = () => 0.5;
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   process.exit(fails ? 1 : 0);
