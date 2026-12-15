@@ -35,12 +35,12 @@
     <div class="footer">
       <fieldset class="group">
         <legend>Session</legend>
-        <div class="row wide">
+        <div class="row wide minimal">
           <button id="live-session-button" class="footer-button" disabled>
             <span>Start Live Session</span>
           </button>
         </div>
-        <div class="row">
+        <div class="row minimal">
           <label for="bpm-input">Beats per minute</label>
           <div class="ctl"><input id="bpm-input" type="number" min="1" max="300" step="1" /></div>
         </div>
@@ -95,13 +95,13 @@
 
       <fieldset class="group">
         <legend>Chords</legend>
-        <div class="row">
-          <label for="chord-timing-select">Chord timing</label>
-          <div class="ctl"><select id="chord-timing-select"> <option value="auto">Automatic mode (the model decides when)</option> <option value="triggered">Chord timing mode (hold the right pedal or space to play the scheduled chord)</option> <option value="triggered-history">Chord timing mode, model hears what sounds (right pedal / space)</option> <option value="complete">Two-hand mode (left pedal or V + chord notes: the agent completes them; right pedal or space: a chord at once)</option> <option value="input">Input (test: how your playing is read, the agent stays silent)</option> </select></div>
+        <div class="row minimal">
+          <label for="chord-timing-select">Mode</label>
+          <div class="ctl"><select id="chord-timing-select"> <option value="auto" title="The model decides when chords come">Automatic mode</option> <option value="triggered" title="Hold the right pedal (or space) to play the scheduled chord">Chord timing mode</option> <option value="triggered-history" title="As chord timing mode; the model hears what actually sounded">Chord timing mode (model hears what sounds)</option> <option value="complete" title="Left pedal (or V) + chord notes: the agent completes them; right pedal (or space): a chord at once">Two-hand mode</option> <option value="input" title="How your playing is read; the agent stays silent">Input (test)</option> </select></div>
         </div>
         <div class="row wide info"><span id="chord-timing-info">Press space during a session to play the next chord</span></div>
         <div class="row">
-          <label for="agent-gate-check" title="Complete mode: the agent plays only while the left pedal (or the V key) is held: it completes your next chord, or, while you hold space, plays at once. Chords you play with the pedal up are still recognised and remembered, silently. Off: the agent is always in.">Agent waits for left pedal / V</label>
+          <label for="agent-gate-check" title="Two-hand mode: the agent plays only while the pedal board's left pedal (or the V key) is held: it completes your next chord, or, while you hold space, plays at once. Chords you play with the pedal up are still recognised and remembered, silently. Off: the agent is always in.">Agent waits for left pedal / V</label>
           <div class="ctl"><input id="agent-gate-check" type="checkbox" checked="checked" /></div>
         </div>
         <div class="row">
@@ -139,14 +139,6 @@
         <div class="row">
           <label for="voicing-browser-notes-select" title="Voicing browser: only voicings with this many notes">Notes in voicing</label>
           <div class="ctl"><select id="voicing-browser-notes-select"><option value="">any</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
-        </div>
-        <div class="row">
-          <label for="voicing-browser-low-input" title="Voicing browser: only voicings whose lowest note is at least this">Lowest note at least</label>
-          <div class="ctl"><input id="voicing-browser-low-input" type="range" min="21" max="108" step="1" value="21" /><span id="voicing-browser-low-value" class="slider-value">A0</span></div>
-        </div>
-        <div class="row">
-          <label for="voicing-browser-high-input" title="Voicing browser: only voicings whose highest note is at most this">Highest note at most</label>
-          <div class="ctl"><input id="voicing-browser-high-input" type="range" min="21" max="108" step="1" value="108" /><span id="voicing-browser-high-value" class="slider-value">C8</span></div>
         </div>
         <div class="row wide info"><span id="voicing-browser-info">Select a chord, then use &#8592;/&#8594; to browse its stored voicings (plays outside any session)</span></div>
       </fieldset>

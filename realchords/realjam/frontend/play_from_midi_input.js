@@ -11,12 +11,11 @@ let mouseDown = false, compKeyboardOctave = 4, keysToNotes, heldNotes = {};
 let metronomeStatus = false, metronomeEvents = [], metronomeFreq = 'beat';
 let curSession, lastSession, recorder, curAudioRecording;
 
-// The user-study page (2026-12-15): /study shows only the waterfall, starting
-// and ending a session, the mode switch (the three study modes) and the
-// pedal status; the model is fixed. The full page stays at /.
-const STUDY_MODE = (window.location.pathname || '').replace(/\/+$/, '') === '/study';
-const STUDY_MODEL = 'GAPT 7 datasets';
-const STUDY_MODES = { auto: 'Automatic mode', triggered: 'Chord timing mode', complete: 'Two-hand mode' };
+// Defaults (2026-12-15, user study): the model, and the chord output when a
+// Disklavier is connected (until the output is chosen by hand)
+const DEFAULT_MODEL = 'GAPT 7 datasets';
+const DEFAULT_OUTPUT_PATTERN = /disklavier/i;
+let chordOutputChosen = false;
 
 // Session logs (2026-12-11, for the user study): every AUTOSAVE_MS the running
 // session is written to the server, overwriting one file, so a crash or a
@@ -45,8 +44,7 @@ const songSearchMaxResults = 30;
 const songSearchMinChars = 2;
 let voicingBrowserAll = [];   // [{pitches, count, num_songs}, ...] for the selected chord
 let voicingBrowserList = [];  // the ones passing the browser's filters (voicingBrowserFilter)
-let voicingBrowserNotesSelect, voicingBrowserLowInput, voicingBrowserHighInput,
-  voicingBrowserLowValue, voicingBrowserHighValue;
+let voicingBrowserNotesSelect;
 let voicingBrowserIndex = -1;
 let voicingBrowserActivePitches = [];  // pitches currently sounding/highlighted
 let voicingBrowserOffTimeout = null;   // pending noteOff timeout for them
@@ -265,7 +263,7 @@ function toggleLiveSession() {
     const lookupSelect = document.getElementById('voicing-lookup-select');
     lastSession.voicingLookup = lookupSelect && lookupSelect.value ? lookupSelect.value : null;
     curSession = undefined;
-    liveSessionBtn.textContent = STUDY_MODE ? 'Start session' : 'Start Live Session';
+    liveSessionBtn.textContent = 'Start Live Session';
     showChordsCheck.disabled = false;
     bpmInput.disabled = false;
     inputLagInput.disabled = false;
@@ -353,7 +351,7 @@ function startSession(options = {}) {
   };
   stopAutosave();
   autosaveTimer = setInterval(autosaveSession, AUTOSAVE_MS);
-  liveSessionBtn.textContent = STUDY_MODE ? 'End session' : 'Stop Live Session';
+  liveSessionBtn.textContent = 'Stop Live Session';
   showChordsCheck.disabled = true;
   bpmInput.disabled = true;
   inputLagInput.disabled = true;  // one lag per session (logged)
@@ -1739,7 +1737,10 @@ function gateKeyUp() {
 }
 
 /**
- * Left-pedal value 0-127 from MIDI, with hysteresis. Triggered mode: like
+ * Not wired to MIDI since 2026-12-15 (the Disklavier's left pedal no longer
+ * counts; the pedal board does, onFootPedalReport); kept as the gate /
+ * trigger helper the frontend tests drive. Left-pedal value 0-127, with
+ * hysteresis. Triggered mode: like
  * space, down plays the scheduled chord and up stops it. Otherwise it is the
  * complete-mode agent gate.
  */
@@ -1766,7 +1767,7 @@ function onAgentPedal(value) {
  *   chord timing mode: right pedal plays the scheduled chord while held
  *     (as space); left and middle do nothing;
  *   two-hand mode: left pedal held lets the agent in, so it completes the
- *     chord notes you play (as V / the Disklavier's left pedal); right pedal
+ *     chord notes you play (as V); right pedal
  *     plays a chord at once while held (as space); middle does nothing;
  *   automatic mode: nothing.
  * One pedal at a time: while one is held, a press of the other is ignored
@@ -1864,32 +1865,6 @@ function footPedalGone() {
     }
   });
   showFootPedalStatus();
-}
-
-/**
- * The study page: a bar with the session button, the three study modes and
- * the pedal status; everything else hidden (style.css, body.study). The
- * controls keep their settings and their handlers, only their place moves.
- */
-function setUpStudyPage() {
-  document.body.classList.add('study');
-  const bar = document.createElement('div');
-  bar.className = 'study-bar';
-  const select = document.getElementById('chord-timing-select');
-  [...select.options].forEach(option => {
-    if (STUDY_MODES[option.value]) option.textContent = STUDY_MODES[option.value];
-    else option.remove();
-  });
-  if (!STUDY_MODES[select.value]) select.value = 'auto';
-  const pedal = document.createElement('span');
-  pedal.className = 'study-pedal';
-  pedal.append(document.getElementById('foot-pedal-button'), ' ',
-    document.getElementById('foot-pedal-status'));
-  bar.append(document.getElementById('live-session-button'), select, pedal);
-  document.querySelector('.loaded').prepend(bar);
-  const gate = document.getElementById('agent-gate-check');
-  if (gate) gate.checked = true;  // two-hand mode: no pedal, agent inactive
-  document.getElementById('live-session-button').textContent = 'Start session';
 }
 
 function initFootPedal() {
@@ -2989,7 +2964,7 @@ function refreshModelOptions() {
     modelSelect.appendChild(option);
   }
   if (names.includes(previous)) modelSelect.value = previous;
-  if (STUDY_MODE && names.includes(STUDY_MODEL)) modelSelect.value = STUDY_MODEL;
+  if (!names.includes(previous) && names.includes(DEFAULT_MODEL)) modelSelect.value = DEFAULT_MODEL;
 }
 
 /** Fetch the robot-melody song catalogue for fuzzy searching */
@@ -3337,10 +3312,7 @@ async function onVoicingBrowserChordSelected() {
  */
 function applyVoicingBrowserFilter(play) {
   const notes = parseInt(voicingBrowserNotesSelect.value, 10);
-  const low = parseInt(voicingBrowserLowInput.value, 10);
-  const high = parseInt(voicingBrowserHighInput.value, 10);
-  voicingBrowserList = voicingBrowserAll.filter(v => (!notes || v.pitches.length === notes) &&
-    Math.min(...v.pitches) >= low && Math.max(...v.pitches) <= high);
+  voicingBrowserList = voicingBrowserAll.filter(v => !notes || v.pitches.length === notes);
   voicingBrowserIndex = voicingBrowserList.length ? 0 : -1;
   if (play && voicingBrowserList.length) {
     playBrowsedVoicing();
@@ -3353,16 +3325,8 @@ function applyVoicingBrowserFilter(play) {
   }
 }
 
-/** A filter changed: show the slider values (low never above high), then filter */
-function onVoicingBrowserFilterChanged(event) {
-  let low = parseInt(voicingBrowserLowInput.value, 10);
-  let high = parseInt(voicingBrowserHighInput.value, 10);
-  if (low > high) {
-    if (event && event.target === voicingBrowserLowInput) voicingBrowserHighInput.value = high = low;
-    else voicingBrowserLowInput.value = low = high;
-  }
-  voicingBrowserLowValue.textContent = pitchToNote[low];
-  voicingBrowserHighValue.textContent = pitchToNote[high];
+/** The notes filter changed (the lowest / highest note sliders were removed 2026-12-15) */
+function onVoicingBrowserFilterChanged() {
   applyVoicingBrowserFilter(false);
 }
 
@@ -4017,8 +3981,11 @@ function refreshMIDIOutputs() {
     option.value = output.name;
     chordOutputSelect.appendChild(option);
   });
+  const disklavier = WebMidi.outputs.find(o => DEFAULT_OUTPUT_PATTERN.test(o.name));
   if (WebMidi.outputs.some(o => o.name === previous)) {
     chordOutputSelect.value = previous;
+  } else if (!chordOutputChosen && disklavier) {
+    selectChordOutput(disklavier.name);  // default: the Disklavier when it is connected
   } else {
     selectChordOutput('');
   }
@@ -4362,7 +4329,8 @@ function selectMIDIInterface(name) {
   curInterface.addListener('midimessage', e => {
     const data = e.message.data;
     if ((data[0] & 0xF0) === 0xB0) logPedal(data[1], data[2]);
-    if ((data[0] & 0xF0) === 0xB0 && data[1] === AGENT_PEDAL_CC) onAgentPedal(data[2]);
+    // The Disklavier's pedals are only logged, not used (2026-12-15, user: "only the auxiliary pedal
+    // counts"; they move the hammers and dampers): the pedal board does their job (onFootPedalReport)
   });
   if (MIDI_MONITOR) {
     curInterface.addListener('midimessage', e => logMidiMessage(e.message.data));
@@ -4610,7 +4578,6 @@ async function initializeMIDIReader(visual_arg) {
   chordTimingInfo = document.getElementById('chord-timing-info');
   queryOnPressCheck = document.getElementById('query-on-press-check');
   initFootPedal();
-  if (STUDY_MODE) setUpStudyPage();
   agentGateCheck = document.getElementById('agent-gate-check');
   agentGateCheck.addEventListener('change', () => {
     // Switching the gate on or off mid-session lets the agent in or out now
@@ -4626,16 +4593,9 @@ async function initializeMIDIReader(visual_arg) {
   voicingBrowserChordSelect.addEventListener('keydown', onVoicingBrowserKeydown);
   voicingBrowserInfo = document.getElementById('voicing-browser-info');
   voicingBrowserNotesSelect = document.getElementById('voicing-browser-notes-select');
-  voicingBrowserLowInput = document.getElementById('voicing-browser-low-input');
-  voicingBrowserHighInput = document.getElementById('voicing-browser-high-input');
-  voicingBrowserLowValue = document.getElementById('voicing-browser-low-value');
-  voicingBrowserHighValue = document.getElementById('voicing-browser-high-value');
   voicingBrowserNotesSelect.addEventListener('change', onVoicingBrowserFilterChanged);
-  voicingBrowserLowInput.addEventListener('input', onVoicingBrowserFilterChanged);
-  voicingBrowserHighInput.addEventListener('input', onVoicingBrowserFilterChanged);
   voicingBrowserNotesSelect.addEventListener('keydown', onVoicingBrowserKeydown);
-  [voicingBrowserNotesSelect, voicingBrowserLowInput, voicingBrowserHighInput]
-    .forEach(el => el.addEventListener('change', refocusVoicingBrowser));
+  voicingBrowserNotesSelect.addEventListener('change', refocusVoicingBrowser);
   temperatureInput = document.getElementById('temperature-input');
   temperatureInput.value = DEFAULTS.temperature;
   addNumericInputEventListener(temperatureInput);
@@ -4658,6 +4618,7 @@ async function initializeMIDIReader(visual_arg) {
   setupInstrumentSelection();
   chordOutputSelect = document.getElementById('chord-output-select');
   chordOutputSelect.addEventListener('change', event => {
+    chordOutputChosen = true;
     selectChordOutput(event.target.value);
     chordOutputSelect.blur();
   });

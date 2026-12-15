@@ -188,6 +188,38 @@ button.splash-button.small {
   display: none;
 }
 
+/* Collapsed controls (2026-12-15, user study): not hidden, but a single bar
+   with the rows marked .minimal -- start / stop, tempo, mode */
+.footer.collapsed:has(> .group) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 24px;
+  padding: 8px 90px 8px 12px;  /* right: room for the Controls button */
+}
+
+.footer.collapsed .group {
+  display: none;
+}
+
+.footer.collapsed .group:has(.minimal) {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  border: none;
+  padding: 0;
+}
+
+.footer.collapsed .group legend,
+.footer.collapsed .row:not(.minimal) {
+  display: none;
+}
+
+.footer.collapsed .row.minimal > .footer-button {
+  width: auto;
+}
+
 /* Control groups: one box per function, each a two-column grid of rows
    with labels left-aligned and controls right-aligned, so they line up. */
 .footer .group {
@@ -427,33 +459,4 @@ button.splash-button.small {
 
 @keyframes pulsing-fade {
   50% { opacity: 0.3; }
-}
-/* The user-study page (/study, 2026-12-15): only the waterfall and a bar with
-   the session button, the mode switch and the pedal status */
-body.study .footer,
-body.study #controls-toggle {
-  display: none;
-}
-
-.study-bar {
-  position: relative;
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 16px;
-  background-color: lightgray;
-  font-size: 16px;
-}
-
-.study-bar button,
-.study-bar select {
-  font-size: 16px;
-  padding: 6px 12px;
-}
-
-.study-bar .study-pedal {
-  margin-left: auto;
-  font-size: 14px;
-  color: #444;
 }
