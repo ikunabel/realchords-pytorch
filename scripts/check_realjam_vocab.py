@@ -53,7 +53,8 @@ def main() -> None:
     idx_new = torch.tensor([tk_new.name_to_id[n] for n in shared])
     print(f"{len(shared)} shared tokens; {tk_new.num_tokens - len(shared)} only in NEW")
 
-    files = sorted(glob.glob("logs/realjam/*"), key=os.path.getmtime)[-40:]
+    files = sorted((f for f in glob.glob("logs/realjam/*") if os.path.isfile(f) and not f.endswith((".mid", ".tmp"))),
+                   key=os.path.getmtime)[-40:]
     worst, n = 0.0, 0
     for f in files:
         if n >= args.sessions * args.frames:

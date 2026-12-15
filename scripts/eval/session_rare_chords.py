@@ -76,7 +76,7 @@ def dist(notes, chords, k):
 
 
 rows = []
-for f in sorted(glob.glob(str(REPO / "logs/realjam/GenJam Session*"))):
+for f in sorted(f for f in glob.glob(str(REPO / "logs/realjam/GenJam Session*")) if not f.endswith((".mid", ".tmp"))):
     if "timingcomplete" not in f or f"_{args.model}" not in f.split("timingcomplete")[-1]:
         continue
     d = json.load(open(f))

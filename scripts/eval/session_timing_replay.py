@@ -78,7 +78,7 @@ def snap(chords, gestures):
 
 rows = {"logged": [], "snapped": []}
 sharp = {"logged": [[], []], "snapped": [[], []]}
-files = sorted(glob.glob(str(Path(args.logs) / "GenJam Session*")))
+files = sorted(f for f in glob.glob(str(Path(args.logs) / "GenJam Session*")) if not f.endswith((".mid", ".tmp")))
 used = 0
 for f in files:
     if "timingcomplete" not in f or f"_{args.model}" not in f.split("timingcomplete")[-1]:

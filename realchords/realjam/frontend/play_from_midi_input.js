@@ -248,6 +248,16 @@ function autosaveSession() {
   queueSessionSave(session);
 }
 
+/**
+ * Which session a model request belongs to, so the server records the
+ * predictions it sends back (server.py, log_predictions; 2026-12-15) next to
+ * the session log; nothing when sessions are not saved.
+ */
+function predictionLogTag(session) {
+  if (!session || !downloadSessionCheck || !downloadSessionCheck.checked) return undefined;
+  return { session: session.startTime, participant: session.participant || '' };
+}
+
 function stopAutosave() {
   if (autosaveTimer !== null) clearInterval(autosaveTimer);
   autosaveTimer = null;
@@ -1132,6 +1142,7 @@ async function syncWithServer() {
       useCustomVoicings: false,
       bassLine: !customVoicingsCheck.checked && inputIsBassLine(),
       prevVoicing: curSession.lastVoicing,
+      log: predictionLogTag(curSession),
       vlWeight: CUSTOM_VOICING_VL_WEIGHT,
       regWeight: CUSTOM_VOICING_REG_WEIGHT,
     })
@@ -1948,6 +1959,7 @@ async function requestCandidates(session, frame = getSessionCurrentFrame() + 1, 
         frame,
         format: 'probs',
         back: CANDIDATE_BACK,  // the server answers {frames: [{frame, pOnset, probs}]}
+        log: predictionLogTag(session),
       })
     });
     if (!result.ok) throw new Error(`server answered ${result.status}`);
@@ -2375,7 +2387,8 @@ async function voicingFitFor(chordKeys) {
     const result = await fetch(`${window.location.origin}/voicing_fit`, {
       'method': 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ keys, held: [...held], ceiling, model }),
+      body: JSON.stringify({ keys, held: [...held], ceiling, model,
+        frame: getSessionCurrentFrame(), log: predictionLogTag(curSession) }),  // frame: only for the prediction log
     });
     if (!result.ok) throw new Error(`server answered ${result.status}`);
     const { fit } = await result.json();

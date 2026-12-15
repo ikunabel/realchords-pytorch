@@ -3,7 +3,9 @@
 @Author Alex Scarlatos, Tia-Jane Fowler, Yusong Wu
 """
 
+import base64
 import json
+import time
 import os
 import re
 import flask
@@ -303,6 +305,52 @@ def save_session_log() -> str:
     return json.dumps({"path": path, "midi": midi_path})
 
 
+def _f16(probs):
+    """A probability vector as base64 float16 (numpy.frombuffer(base64.b64decode(s), numpy.float16))."""
+    import numpy as np
+    return {"f16": base64.b64encode(np.asarray(probs, dtype=np.float16).tobytes()).decode("ascii"),
+            "n": len(probs)}
+
+
+def _compact(obj):
+    """The response as sent, with every "probs" / "fit" list (one value per chord) stored as float16."""
+    if isinstance(obj, dict):
+        return {k: (_f16(v) if k in ("probs", "fit") and isinstance(v, list) else _compact(v))
+                for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_compact(v) for v in obj]
+    return obj
+
+
+def log_predictions(payload: dict, endpoint: str, response: object, request: dict | None = None) -> None:
+    """Record a prediction response the client receives (2026-12-15, user: "record all token pred that is send
+    to client in every time step"), if the request names its session ("log": {"session": start ms,
+    "participant": ...}): one JSON line per response in
+    logs/realjam/[<participant>/]predictions/<session start>.jsonl -- server time, endpoint, model, frame and
+    the response as sent; probability vectors as float16 (base64). Since the same day also /voicing_fit (the
+    keys' fit to each chord's voicings, which weights the two-hand chord choice), with the keys asked about in
+    "request". Never breaks the response."""
+    meta = payload.get("log")
+    if not isinstance(meta, dict):
+        return
+    try:
+        session = re.sub(r"[^0-9]", "", str(meta.get("session", "")))
+        if not session:
+            return
+        participant = re.sub(r"[^A-Za-z0-9_-]", "_", str(meta.get("participant") or "")).strip("_")[:40]
+        log_dir = os.path.join(SESSION_LOG_DIR, participant, "predictions") if participant \
+            else os.path.join(SESSION_LOG_DIR, "predictions")
+        os.makedirs(log_dir, exist_ok=True)
+        record = {"t": round(time.time(), 3), "endpoint": endpoint, "model": payload.get("model"),
+                  "frame": payload.get("frame"), "response": _compact(response)}
+        if request is not None:
+            record["request"] = request
+        with open(os.path.join(log_dir, f"{session}.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+    except Exception as e:  # noqa: BLE001
+        print(f"Could not record predictions: {e}")
+
+
 @app.post("/play")
 def play() -> str:
     """Generate new chords given context."""
@@ -328,7 +376,7 @@ def play() -> str:
         density_target=payload.get("densityTarget"),
         bass_line=payload.get("bassLine", False),
     )
-    return json.dumps(
+    response = (
         {
             "newChords": new_chords,
             "newChordTokens": new_chord_tokens,
@@ -342,6 +390,8 @@ def play() -> str:
                                  - agent.tokenizer_for(payload["model"]).chord_hold_token_range[0]),
         }
     )
+    log_predictions(payload, "play", response)
+    return json.dumps(response)
 
 
 @app.get("/chord_vocab")
@@ -377,9 +427,12 @@ def voicing_fit() -> str:
     assert agent is not None
     payload = flask.request.get_json()
     ceiling = payload.get("ceiling")
-    return json.dumps({"fit": agent.voicing_fit(
-        [int(p) for p in payload.get("keys", [])], [int(p) for p in payload.get("held", [])],
-        None if ceiling is None else int(ceiling), payload.get("model"))})
+    keys = [int(p) for p in payload.get("keys", [])]
+    held = [int(p) for p in payload.get("held", [])]
+    ceiling = None if ceiling is None else int(ceiling)
+    response = {"fit": agent.voicing_fit(keys, held, ceiling, payload.get("model"))}
+    log_predictions(payload, "voicing_fit", response, {"keys": keys, "held": held, "ceiling": ceiling})
+    return json.dumps(response)
 
 
 @app.post("/recognize_chord")
@@ -404,22 +457,26 @@ def chord_candidates() -> str:
     if payload.get("format") == "probs" and payload.get("back") is not None:
         # The requested frame and the `back` frames before it, each with its
         # P(onset), from one forward pass (2026-11-25)
-        return json.dumps({"frames": agent.chord_candidate_window(
+        response = {"frames": agent.chord_candidate_window(
             payload["model"], payload["notes"], payload["chordTokens"], payload["frame"],
-            int(payload["back"]))})
+            int(payload["back"]))}
+        log_predictions(payload, "chord_candidates", response)
+        return json.dumps(response)
     if payload.get("format") == "probs":
         # Only the probabilities of all chords, in /chord_vocab's order
-        return json.dumps({"probs": agent.chord_candidate_probs(
-            payload["model"], payload["notes"], payload["chordTokens"], payload["frame"])})
-    return json.dumps(
-        agent.chord_candidates(
-            payload["model"],
-            payload["notes"],
-            payload["chordTokens"],
-            payload["frame"],
-            top_k=int(payload.get("topK", 200)),
-        )
+        response = {"probs": agent.chord_candidate_probs(
+            payload["model"], payload["notes"], payload["chordTokens"], payload["frame"])}
+        log_predictions(payload, "chord_candidates", response)
+        return json.dumps(response)
+    response = agent.chord_candidates(
+        payload["model"],
+        payload["notes"],
+        payload["chordTokens"],
+        payload["frame"],
+        top_k=int(payload.get("topK", 200)),
     )
+    log_predictions(payload, "chord_candidates", response)
+    return json.dumps(response)
 
 
 def main() -> None:

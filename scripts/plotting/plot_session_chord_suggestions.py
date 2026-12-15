@@ -31,7 +31,8 @@ ap.add_argument("--model", default="GAPT")
 ap.add_argument("--top", type=int, default=3)
 args = ap.parse_args()
 
-f = [x for x in glob.glob(str(REPO / "logs/realjam/GenJam Session*")) if args.session in x][0]
+f = [x for x in glob.glob(str(REPO / "logs/realjam/GenJam Session*")) if args.session in x
+     and not x.endswith((".mid", ".tmp"))][0]
 d = json.load(open(f))
 agent = agent_interface.Agent(compile=False, voicings_path=None)
 model, tk = agent.models[args.model], agent.tokenizer_for(args.model)
