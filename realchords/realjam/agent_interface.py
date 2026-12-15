@@ -224,6 +224,47 @@ def download_own_models(force: bool = False) -> List[str]:
     return available
 
 
+# The runtime data (2026-12-15; before, the git repo realjam-data cloned as
+# data/): song catalogue, voicing lookup, the 7-dataset models' vocabulary,
+# from the same private Hugging Face repo, below the repo root as here.
+# Fetched only when missing (no login needed once they are there);
+# `python -m realchords.realjam.download_assets --update` refreshes them.
+OWN_DATA_DATASETS = ["hooktheory", "pop909", "nottingham", "wikifonia", "chord_melody_dataset", "jazzmus",
+                     "wjd", "filobass"]
+OWN_DATA_FILES = ([f"data/cache/{d}/{split}.jsonl.gz" for d in OWN_DATA_DATASETS
+                   for split in ("train", "valid", "test")]
+                  + ["data/voicings/merged/chord_voicings.json.gz", "data/cache/chord_names_augmented.json"])
+
+
+def download_own_data(force: bool = False) -> int:
+    """Fetch the runtime data files (OWN_DATA_FILES) that are missing -- a
+    .gz counts as present if its uncompressed file is there (the machine the
+    data was built on) -- from OWN_MODELS_HF_REPO. Returns how many were
+    downloaded; failures only warn (the server then runs without them, as
+    before)."""
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError:
+        logging.warning("huggingface_hub not installed: runtime data not downloaded")
+        return 0
+    root = os.path.dirname(os.path.abspath(REALJAM_CHECKPOINT_DIR))
+    done = 0
+    for rel in OWN_DATA_FILES:
+        path = os.path.join(root, rel)
+        present = os.path.exists(path) or (rel.endswith(".gz") and os.path.exists(path[:-3]))
+        if present and not force:
+            continue
+        try:
+            logging.info("Downloading %s from %s ...", rel, OWN_MODELS_HF_REPO)
+            hf_hub_download(OWN_MODELS_HF_REPO, rel, local_dir=root)
+            done += 1
+        except Exception as e:  # noqa: BLE001 -- the server runs without it
+            logging.warning("Could not download %s from %s (%s). Log in with `hf auth login` for access.",
+                            rel, OWN_MODELS_HF_REPO, e)
+            break
+    return done
+
+
 def _resolve_existing_path(candidates: List[str]) -> str:
     for candidate in candidates:
         if os.path.exists(candidate):
@@ -391,6 +432,7 @@ class Agent:
                 )
 
         if auto_download:
+            download_own_data()
             download_own_models()
             for model_name, model_path in OPTIONAL_MODEL_PATHS.items():
                 if model_name not in MODEL_PATH_CANDIDATES and os.path.exists(model_path):
