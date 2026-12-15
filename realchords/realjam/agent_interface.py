@@ -186,6 +186,44 @@ MODEL_PATH_CANDIDATES.update({
 })
 
 
+# Our own models (2026-12-11): not in the released bundle, so another machine
+# (the MacBook for the user study) gets them from a private Hugging Face repo,
+# laid out as below the repo root here. Needs a Hugging Face login with read
+# access on that machine (`hf auth login`); without it the model is just not
+# listed, as before. REALJAM_HF_REPO overrides the repo.
+OWN_MODELS_HF_REPO = os.environ.get("REALJAM_HF_REPO", "ikunabel/realjam-checkpoints")
+OWN_MODEL_FILES = {
+    "GAPT 7 datasets": [
+        "gapt_loo_7sets.alpha=0.5.seed=42/actor.pth",
+        "gapt_loo_7sets.alpha=0.5.seed=42/args.yml",
+    ],
+}
+
+
+def download_own_models(force: bool = False) -> List[str]:
+    """Fetch our own checkpoints (OWN_MODEL_FILES) that are missing from
+    REALJAM_CHECKPOINT_DIR, from OWN_MODELS_HF_REPO. Returns the models now
+    available; failures (no login, no access, offline) only warn."""
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError:
+        logging.warning("huggingface_hub not installed: own models not downloaded")
+        return []
+    root = os.path.dirname(os.path.abspath(REALJAM_CHECKPOINT_DIR))
+    available = []
+    for model_name, files in OWN_MODEL_FILES.items():
+        try:
+            for rel in files:
+                if force or not os.path.exists(os.path.join(REALJAM_CHECKPOINT_DIR, rel)):
+                    logging.info("Downloading %s from %s ...", rel, OWN_MODELS_HF_REPO)
+                    hf_hub_download(OWN_MODELS_HF_REPO, "checkpoints/" + rel, local_dir=root)
+            available.append(model_name)
+        except Exception as e:  # noqa: BLE001 -- any failure leaves the model out
+            logging.warning("Could not download %s from %s (%s); it won't be listed. "
+                            "Log in with `hf auth login` for access.", model_name, OWN_MODELS_HF_REPO, e)
+    return available
+
+
 def _resolve_existing_path(candidates: List[str]) -> str:
     for candidate in candidates:
         if os.path.exists(candidate):
@@ -351,6 +389,12 @@ class Agent:
                     "Failed to download checkpoints. Please download manually or "
                     "set auto_download=False and ensure checkpoints are available."
                 )
+
+        if auto_download:
+            download_own_models()
+            for model_name, model_path in OPTIONAL_MODEL_PATHS.items():
+                if model_name not in MODEL_PATH_CANDIDATES and os.path.exists(model_path):
+                    MODEL_PATH_CANDIDATES[model_name] = [model_path]
 
         self.device = torch.device(
             "cuda" if torch.cuda.is_available() else "cpu"

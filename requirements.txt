@@ -33,3 +33,4 @@ x-transformers>=2.1.2,<=2.11.23
 
 onnxruntime==1.21.0
 onnx==1.17.0
+huggingface_hub
