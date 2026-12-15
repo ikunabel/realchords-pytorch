@@ -428,3 +428,32 @@ button.splash-button.small {
 @keyframes pulsing-fade {
   50% { opacity: 0.3; }
 }
+/* The user-study page (/study, 2026-12-15): only the waterfall and a bar with
+   the session button, the mode switch and the pedal status */
+body.study .footer,
+body.study #controls-toggle {
+  display: none;
+}
+
+.study-bar {
+  position: relative;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  background-color: lightgray;
+  font-size: 16px;
+}
+
+.study-bar button,
+.study-bar select {
+  font-size: 16px;
+  padding: 6px 12px;
+}
+
+.study-bar .study-pedal {
+  margin-left: auto;
+  font-size: 14px;
+  color: #444;
+}

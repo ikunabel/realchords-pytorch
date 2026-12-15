@@ -285,22 +285,44 @@ const check = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); 
   run('onAgentPedal(100)'); run('gateKeyUp()'); const v3 = run('agentGateHeld');      // V up, pedal down
   run('onAgentPedal(0)'); const v4 = run('agentGateHeld');
   check('V key holds the gate; pedal and V combine', v1 && v2 && v3 && !v4);
-  // 7c. USB foot pedal (WebHID report 1, data "00 03 00 L M R 00"): any pedal holds the gate like CC 67
-  run('setAgentGate(false); leftPedalDown = false; gateKeyHeld = false; footPedalDown = false');
+  // 7c. USB pedal board (WebHID report 1, data "00 03 00 L M R 00"; mapping 2026-12-15): two-hand
+  // mode: left held = gate, right = a chord at once (as space); one pedal at a time; middle nothing.
+  // Chord timing mode: right plays the scheduled chord while held, left nothing.
+  const pedalCalls = []; ctx.__pc = pedalCalls;
+  run(`__sd = spaceDown; __su = spaceUp; __tr = triggerScheduledChord; __rl = releaseTriggeredChord;
+       spaceDown = () => __pc.push('spaceDown:' + agentGateHeld); spaceUp = () => __pc.push('spaceUp');
+       triggerScheduledChord = src => __pc.push('trigger:' + src); releaseTriggeredChord = src => __pc.push('release:' + src);
+       setAgentGate(false); leftPedalDown = false; gateKeyHeld = false; footGateHeld = false;
+       footPedalState = [false, false, false]; footPedalActive = null;`);
   const foot = (l, m, r, id = 1) =>
     run(`onFootPedalReport({ reportId: ${id}, data: new DataView(new Uint8Array([0, 3, 0, ${l}, ${m}, ${r}, 0]).buffer) })`);
   if (!S().pedalLog) S().pedalLog = [];
   const logBefore = S().pedalLog.length;
-  foot(0, 1, 0); const f1 = run('agentGateHeld');
-  foot(0, 0, 0); const f2 = run('agentGateHeld');
-  foot(1, 0, 1); foot(0, 0, 1); const f3 = run('agentGateHeld');  // left up, right still down
-  foot(0, 0, 0); const f4 = run('agentGateHeld');
-  foot(1, 0, 0, 2); const f5 = run('agentGateHeld');               // another report id: ignored
+  foot(1, 0, 0); const g1 = run('agentGateHeld');               // left down: agent in
+  foot(1, 0, 1); const g2 = run('agentGateHeld');               // right too: ignored
+  foot(1, 0, 0); foot(0, 0, 0); const g3 = run('agentGateHeld');  // right up (ignored), left up: out
+  const leftOnly = pedalCalls.splice(0);
+  foot(0, 1, 0); foot(0, 0, 0); const g4 = run('agentGateHeld');  // middle: nothing
+  foot(0, 0, 1); const g5 = run('agentGateHeld');               // right: in, chord at once
+  foot(0, 0, 0); const g6 = run('agentGateHeld');
+  const rightCalls = pedalCalls.splice(0);
+  foot(1, 0, 0, 2); const g7 = run('agentGateHeld');            // another report id: ignored
+  check('pedal board, two-hand: left holds the gate; right while left held is ignored',
+    g1 && g2 && !g3 && leftOnly.length === 0);
+  check('pedal board, two-hand: middle does nothing; right plays at once with the agent in, then out',
+    !g4 && g5 && !g6 && rightCalls.join() === 'spaceDown:true,spaceUp' && !g7);
+  run(`chordTimingSelect.value = 'triggered'`);
+  foot(1, 0, 0); foot(0, 0, 0); foot(0, 0, 1); foot(0, 0, 0);
+  const timingCalls = pedalCalls.splice(0);
+  check('pedal board, chord timing: right plays the scheduled chord while held, left nothing',
+    timingCalls.join() === 'trigger:pedal,release:pedal' && !run('agentGateHeld'));
+  run(`chordTimingSelect.value = 'complete'`);
   const footLog = S().pedalLog.slice(logBefore);
-  check('foot pedal: any of the three holds the gate, other reports ignored', f1 && !f2 && f3 && !f4 && !f5);
-  check('foot pedal: presses logged as cc "foot" 127 / 0',
-    footLog.length === 4 && footLog.every(p => p.cc === 'foot') &&
-    footLog.map(p => p.value).join() === '127,0,127,0');
+  check('pedal board: each pedal logged as foot-left / foot-middle / foot-right, 127 / 0',
+    footLog.length === 12 && footLog.slice(0, 2).map(p => p.cc + ':' + p.value).join() === 'foot-left:127,foot-right:127' &&
+    footLog.every(p => ['foot-left', 'foot-middle', 'foot-right'].includes(p.cc)));
+  run(`spaceDown = __sd; spaceUp = __su; triggerScheduledChord = __tr; releaseTriggeredChord = __rl;
+       setAgentGate(false); footGateHeld = false; footPedalState = [false, false, false]; footPedalActive = null;`);
   // 8. Gate switched off (checkbox unchecked): agent always in
   run('agentGateCheck.checked = false');
   down(60); down(64); await advance(100);

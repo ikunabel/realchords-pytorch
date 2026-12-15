@@ -11,6 +11,13 @@ let mouseDown = false, compKeyboardOctave = 4, keysToNotes, heldNotes = {};
 let metronomeStatus = false, metronomeEvents = [], metronomeFreq = 'beat';
 let curSession, lastSession, recorder, curAudioRecording;
 
+// The user-study page (2026-12-15): /study shows only the waterfall, starting
+// and ending a session, the mode switch (the three study modes) and the
+// pedal status; the model is fixed. The full page stays at /.
+const STUDY_MODE = (window.location.pathname || '').replace(/\/+$/, '') === '/study';
+const STUDY_MODEL = 'GAPT 7 datasets';
+const STUDY_MODES = { auto: 'Automatic mode', triggered: 'Chord timing mode', complete: 'Two-hand mode' };
+
 // Session logs (2026-12-11, for the user study): every AUTOSAVE_MS the running
 // session is written to the server, overwriting one file, so a crash or a
 // closed tab loses at most that much; Stop writes it a last time (complete:
@@ -258,7 +265,7 @@ function toggleLiveSession() {
     const lookupSelect = document.getElementById('voicing-lookup-select');
     lastSession.voicingLookup = lookupSelect && lookupSelect.value ? lookupSelect.value : null;
     curSession = undefined;
-    liveSessionBtn.textContent = 'Start Live Session';
+    liveSessionBtn.textContent = STUDY_MODE ? 'Start session' : 'Start Live Session';
     showChordsCheck.disabled = false;
     bpmInput.disabled = false;
     inputLagInput.disabled = false;
@@ -346,7 +353,7 @@ function startSession(options = {}) {
   };
   stopAutosave();
   autosaveTimer = setInterval(autosaveSession, AUTOSAVE_MS);
-  liveSessionBtn.textContent = 'Stop Live Session';
+  liveSessionBtn.textContent = STUDY_MODE ? 'End session' : 'Stop Live Session';
   showChordsCheck.disabled = true;
   bpmInput.disabled = true;
   inputLagInput.disabled = true;  // one lag per session (logged)
@@ -1728,7 +1735,7 @@ function gateKeyDown() {
 
 function gateKeyUp() {
   gateKeyHeld = false;
-  setAgentGate(leftPedalDown);
+  setAgentGate(leftPedalDown || footGateHeld);
 }
 
 /**
@@ -1746,23 +1753,33 @@ function onAgentPedal(value) {
     if (down) triggerScheduledChord('pedal'); else releaseTriggeredChord('pedal');
     return;
   }
-  setAgentGate(down || gateKeyHeld);
+  setAgentGate(down || gateKeyHeld || footGateHeld);
 }
 
 /*
- * USB foot pedal (2026-12-10): the Disklavier's own pedals move the hammers
- * and dampers, so an Elgato Stream Deck Pedal does the left pedal's job. Read
- * with WebHID (Chrome / Edge). Each press and release sends input report 1,
- * 7 data bytes "00 03 00 L M R 00" (bytes 3-5: left / middle / right, 1 =
- * down; checked on this pedal 2026-12-10). Any of the three counts as the
- * left pedal held, so it goes through onAgentPedal like CC 67.
+ * USB pedal board (2026-12-10; per-pedal mapping 2026-12-15): the
+ * Disklavier's own pedals move the hammers and dampers, so an Elgato Stream
+ * Deck Pedal (three pedals) is used instead. Read with WebHID (Chrome / Edge).
+ * Each press and release sends input report 1, 7 data bytes
+ * "00 03 00 L M R 00" (bytes 3-5: left / middle / right, 1 = down; checked
+ * 2026-12-10). Mapping (user, 2026-12-15):
+ *   chord timing mode: right pedal plays the scheduled chord while held
+ *     (as space); left and middle do nothing;
+ *   two-hand mode: left pedal held lets the agent in, so it completes the
+ *     chord notes you play (as V / the Disklavier's left pedal); right pedal
+ *     plays a chord at once while held (as space); middle does nothing;
+ *   automatic mode: nothing.
+ * One pedal at a time: while one is held, a press of the other is ignored
+ * (and so is its release), the first keeps its effect.
  */
 const FOOT_PEDAL_FILTERS = [{ vendorId: 0x0fd9, productId: 0x0086 }];
 const FOOT_PEDAL_REPORT_ID = 1;
 const FOOT_PEDAL_FIRST_BYTE = 3;
-const FOOT_PEDAL_COUNT = 3;
+const FOOT_PEDAL_NAMES = ['left', 'middle', 'right'];
 let footPedalDevice = null;
-let footPedalDown = false;
+let footPedalState = [false, false, false];
+let footPedalActive = null;  // 'left' | 'right' while that pedal acts
+let footGateHeld = false;    // left pedal holding the two-hand gate
 let footPedalButton = null;
 let footPedalStatus = null;
 
@@ -1773,15 +1790,43 @@ function isFootPedal(device) {
 function onFootPedalReport(event) {
   const data = event.data;
   if (event.reportId !== FOOT_PEDAL_REPORT_ID ||
-      data.byteLength < FOOT_PEDAL_FIRST_BYTE + FOOT_PEDAL_COUNT) return;
-  let down = false;
-  for (let i = 0; i < FOOT_PEDAL_COUNT; i++) {
-    if (data.getUint8(FOOT_PEDAL_FIRST_BYTE + i)) down = true;
+      data.byteLength < FOOT_PEDAL_FIRST_BYTE + FOOT_PEDAL_NAMES.length) return;
+  FOOT_PEDAL_NAMES.forEach((name, i) => {
+    const down = data.getUint8(FOOT_PEDAL_FIRST_BYTE + i) !== 0;
+    if (down === footPedalState[i]) return;
+    footPedalState[i] = down;
+    logPedal(`foot-${name}`, down ? 127 : 0);
+    onFootPedal(name, down);
+  });
+}
+
+/** One pedal of the board went down or up (see the mapping above) */
+function onFootPedal(name, down) {
+  if (name === 'middle') return;
+  if (down) {
+    if (footPedalActive) return;  // the other pedal is held: ignored
+    footPedalActive = name;
+  } else {
+    if (footPedalActive !== name) return;  // its press was ignored
+    footPedalActive = null;
   }
-  if (down === footPedalDown) return;
-  footPedalDown = down;
-  logPedal('foot', down ? 127 : 0);
-  onAgentPedal(down ? 127 : 0);
+  if (!curSession) return;
+  if (isTriggeredChordMode()) {
+    if (name !== 'right') return;
+    if (down) triggerScheduledChord('pedal'); else releaseTriggeredChord('pedal');
+    return;
+  }
+  if (!isCompleteMode() || isInputMode()) return;
+  if (name === 'left') {
+    footGateHeld = down;
+    setAgentGate(down || gateKeyHeld || leftPedalDown);
+  } else if (down) {
+    setAgentGate(true);  // the right pedal brings the agent in for its chord
+    spaceDown();
+  } else {
+    spaceUp();
+    setAgentGate(footGateHeld || gateKeyHeld || leftPedalDown);
+  }
 }
 
 function showFootPedalStatus(text) {
@@ -1809,14 +1854,42 @@ async function openFootPedal(device) {
   showFootPedalStatus();
 }
 
-/** Release the pedal's hold if it goes away mid-press */
+/** Release whatever a pedal holds if the board goes away mid-press */
 function footPedalGone() {
   footPedalDevice = null;
-  if (footPedalDown) {
-    footPedalDown = false;
-    onAgentPedal(0);
-  }
+  FOOT_PEDAL_NAMES.forEach((name, i) => {
+    if (footPedalState[i]) {
+      footPedalState[i] = false;
+      onFootPedal(name, false);
+    }
+  });
   showFootPedalStatus();
+}
+
+/**
+ * The study page: a bar with the session button, the three study modes and
+ * the pedal status; everything else hidden (style.css, body.study). The
+ * controls keep their settings and their handlers, only their place moves.
+ */
+function setUpStudyPage() {
+  document.body.classList.add('study');
+  const bar = document.createElement('div');
+  bar.className = 'study-bar';
+  const select = document.getElementById('chord-timing-select');
+  [...select.options].forEach(option => {
+    if (STUDY_MODES[option.value]) option.textContent = STUDY_MODES[option.value];
+    else option.remove();
+  });
+  if (!STUDY_MODES[select.value]) select.value = 'auto';
+  const pedal = document.createElement('span');
+  pedal.className = 'study-pedal';
+  pedal.append(document.getElementById('foot-pedal-button'), ' ',
+    document.getElementById('foot-pedal-status'));
+  bar.append(document.getElementById('live-session-button'), select, pedal);
+  document.querySelector('.loaded').prepend(bar);
+  const gate = document.getElementById('agent-gate-check');
+  if (gate) gate.checked = true;  // two-hand mode: no pedal, agent inactive
+  document.getElementById('live-session-button').textContent = 'Start session';
 }
 
 function initFootPedal() {
@@ -2610,7 +2683,7 @@ function updateChordTimingInfo() {
     } else {
       chord = !curSession.candidates ? 'thinking...'
         : isAgentIn() && !isInputMode()
-          ? 'Play a chord (2+ notes at once): the agent completes it; or hold space: it plays its own'
+          ? 'Play a chord (2+ notes at once): the agent completes it; or hold the right pedal (or space): it plays its own'
           : 'Play a chord (2+ notes at once)';
     }
     const c = curSession.certainty;
@@ -2622,7 +2695,7 @@ function updateChordTimingInfo() {
   if (chordTimingSelect.value === 'triggered' || chordTimingSelect.value === 'triggered-history') {
     if (!curSession) {
       chordTimingInfo.textContent =
-        'Start a session; hold space or the left pedal to play the chord scheduled at that moment';
+        'Start a session; hold the right pedal (or space) to play the chord scheduled at that moment';
       return;
     }
     const last = curSession.triggerHistory[curSession.triggerHistory.length - 1];
@@ -2916,6 +2989,7 @@ function refreshModelOptions() {
     modelSelect.appendChild(option);
   }
   if (names.includes(previous)) modelSelect.value = previous;
+  if (STUDY_MODE && names.includes(STUDY_MODEL)) modelSelect.value = STUDY_MODEL;
 }
 
 /** Fetch the robot-melody song catalogue for fuzzy searching */
@@ -3498,9 +3572,11 @@ function closeOpenNotes(session) {
   });
 }
 
-/** Log an incoming pedal value (CC 64 damper, 66 sostenuto, 67 soft; 'foot' = the USB foot pedal, 0 or 127) */
+/** Log an incoming pedal value (CC 64 damper, 66 sostenuto, 67 soft; 'foot-left' / 'foot-middle' /
+ * 'foot-right' = the USB pedal board, 0 or 127; 'foot' = any of its pedals, logs before 2026-12-15) */
 function logPedal(cc, value) {
-  if (!curSession || !curSession.pedalLog || ![64, 66, 67, 'foot'].includes(cc)) return;
+  if (!curSession || !curSession.pedalLog ||
+      ![64, 66, 67, 'foot', 'foot-left', 'foot-middle', 'foot-right'].includes(cc)) return;
   const t = transportSecondsAt();
   curSession.pedalLog.push({ t: Math.round(t * 1000) / 1000,
     frame: Math.round(sessionFrameAt(t) * 100) / 100, cc, value });
@@ -4534,6 +4610,7 @@ async function initializeMIDIReader(visual_arg) {
   chordTimingInfo = document.getElementById('chord-timing-info');
   queryOnPressCheck = document.getElementById('query-on-press-check');
   initFootPedal();
+  if (STUDY_MODE) setUpStudyPage();
   agentGateCheck = document.getElementById('agent-gate-check');
   agentGateCheck.addEventListener('change', () => {
     // Switching the gate on or off mid-session lets the agent in or out now

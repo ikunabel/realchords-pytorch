@@ -49,6 +49,14 @@ def index() -> str:
     return flask.send_file(os.path.join(frontend_dir, "index.html"))
 
 
+@app.get("/study")
+def study() -> str:
+    """The page for the user study (2026-12-15): the same page, which on this
+    path shows only the waterfall, starting and ending a session, the mode
+    switch and the pedal status (play_from_midi_input.js, STUDY_MODE)."""
+    return flask.send_file(os.path.join(frontend_dir, "index.html"))
+
+
 @app.get("/models")
 def get_models() -> str:
     """Get available model names."""
