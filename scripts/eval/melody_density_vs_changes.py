@@ -38,6 +38,27 @@ def rates(seq_path, n, tok, mel_on, ch_on, frames):
     return m, c, bars
 
 
+def density_coupling(gt_path, model_paths: dict, tok, min_bars: float = 4) -> dict:
+    """Melody-density coupling (journal/reference/METRICS.md) of the real chords and each model on one corpus's windows:
+    Spearman over windows (at least min_bars of melody) between the real melody's onsets per bar and the chord changes
+    per bar. Returns {"gt": rho of the real chords, <label>: rho}. Used by custom_eval/loo_significance.py."""
+    mel_on = torch.tensor([i for k, i in tok.name_to_id.items() if k.startswith("NOTE_ON_")])
+    ch_on = torch.tensor([i for k, i in tok.name_to_id.items() if k.startswith("CHORD_ON_")])
+    gt = torch.load(gt_path, map_location="cpu", weights_only=False)
+    n, frames = gt.shape[0], (gt.shape[1] - 1) // 2
+    mdens, c, bars = rates(gt_path, n, tok, mel_on, ch_on, frames)
+    keep = bars >= min_bars
+
+    def rho(changes):  # a constant change rate does not follow the melody: 0 (Spearman is undefined)
+        return 0.0 if np.ptp(changes[keep]) == 0 else float(spearmanr(mdens[keep], changes[keep]).correlation)
+
+    out = {"gt": rho(c)}
+    for label, path in model_paths.items():
+        _, c, _ = rates(path, n, tok, mel_on, ch_on, frames)
+        out[label] = rho(c)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=Path("logs/eval/metric_validation/melody_density_vs_changes.json"))

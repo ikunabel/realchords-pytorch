@@ -838,6 +838,33 @@ function audioLatencyInfo() {
  * schedule has sounding at that moment. See triggerScheduledChord.
  * @return {boolean}
  */
+/**
+ * The minimal controls list only the three study modes (Automatic, Chord
+ * timing, Two-hand); Input (test) is listed only with all controls shown
+ * (user, 2026-12-16). The option is removed and re-added rather than hidden,
+ * since Safari ignores hidden options. Chord timing mode is the variant in
+ * which the model hears what sounded ('triggered-history'); the plain
+ * 'triggered' option was removed the same day (isTriggeredChordMode still
+ * accepts the value).
+ */
+let inputModeOption = null;
+function syncModeOptions() {
+  if (!chordTimingSelect || !inputModeOption) return;
+  const footer = document.querySelector('.footer');
+  const minimal = !!(footer && footer.classList.contains('collapsed'));
+  const listed = inputModeOption.parentNode === chordTimingSelect;
+  if (minimal && listed) {
+    const wasSelected = chordTimingSelect.value === 'input';
+    chordTimingSelect.removeChild(inputModeOption);
+    if (wasSelected) {
+      chordTimingSelect.value = 'auto';
+      chordTimingSelect.dispatchEvent(new Event('change'));
+    }
+  } else if (!minimal && !listed) {
+    chordTimingSelect.appendChild(inputModeOption);
+  }
+}
+
 function isTriggeredChordMode() {
   return (chordTimingSelect.value === 'triggered' ||
     chordTimingSelect.value === 'triggered-history') &&
@@ -1808,8 +1835,38 @@ function onFootPedalReport(event) {
     if (down === footPedalState[i]) return;
     footPedalState[i] = down;
     logPedal(`foot-${name}`, down ? 127 : 0);
-    onFootPedal(name, down);
+    if (name === 'left') leftPedalSource('board', down);
+    else onFootPedal(name, down);
   });
+}
+
+/*
+ * A digital piano's left (soft) pedal acts as the pedal board's left pedal
+ * (2026-12-16, user: "from my kawai piano the left pedal acts as if I would
+ * press left pedal on that external pedal board? but on disklavier, not"):
+ * CC 67 from any MIDI input whose name does not match KEYBOARD_PEDAL_EXCLUDE,
+ * read with the old hysteresis (AGENT_PEDAL_ON / OFF). The Disklavier's
+ * pedals stay unused (they move its hammers and dampers). Board and keyboard
+ * count as one left pedal: down while either is down.
+ */
+const KEYBOARD_PEDAL_EXCLUDE = /disklavier/i;
+const leftPedalSources = { board: false, keyboard: false };
+
+function leftPedalSource(source, down) {
+  const before = leftPedalSources.board || leftPedalSources.keyboard;
+  leftPedalSources[source] = down;
+  const after = leftPedalSources.board || leftPedalSources.keyboard;
+  if (after !== before) onFootPedal('left', after);
+}
+
+/** CC 67 value 0-127 from the MIDI input called inputName */
+function onKeyboardSoftPedal(inputName, value) {
+  if (KEYBOARD_PEDAL_EXCLUDE.test(inputName || '')) return;
+  const was = leftPedalSources.keyboard;
+  let down = was;
+  if (!was && value >= AGENT_PEDAL_ON) down = true;
+  else if (was && value <= AGENT_PEDAL_OFF) down = false;
+  if (down !== was) leftPedalSource('keyboard', down);
 }
 
 /** One pedal of the board went down or up (see the mapping above) */
@@ -1872,7 +1929,8 @@ function footPedalGone() {
   FOOT_PEDAL_NAMES.forEach((name, i) => {
     if (footPedalState[i]) {
       footPedalState[i] = false;
-      onFootPedal(name, false);
+      if (name === 'left') leftPedalSource('board', false);
+      else onFootPedal(name, false);
     }
   });
   showFootPedalStatus();
@@ -2254,7 +2312,7 @@ async function startChord(held, { voiceMove = false, frame: onsetFrame } = {}) {
   session.completionHistory.push({ frame, readAt: getSessionCurrentFrame(), refetched, waitMs,
     distFrame, pOnset, pOnsetPress,
     held, symbol: chord.symbol, prob: chord.prob, rank, share, choices,
-    fit: picked.fit, fitAsked: !!fit });
+    fit: picked.fit, fitAsked: !!fit, bassTier: picked.bassTier || null });
   session.heldChord = { ...chord, rank, share, choices, startFrame: frame,
     loneBass: held.length === 1,  // a bass note on its own (classifyOnsetGroup)
     entry: session.completionHistory.length - 1 };
@@ -2565,7 +2623,34 @@ function pickCandidate(candidates, held, greedy = false, fit = null) {
   return { chord: picked.chord, rank: picked.rank,
     share: certainty ? picked.chord.prob / certainty.total : NaN,
     choices: certainty ? certainty.choices : NaN,
-    fit: picked.fitted ? fit.get(picked.chord.symbol) : null };
+    fit: picked.fitted ? fit.get(picked.chord.symbol) : null,
+    bassTier: picked.bassTier };
+}
+
+/*
+ * A lone low note as root, then bass (2026-12-16, user: a left-hand note may
+ * mean "I want this chord now", e.g. G for the dominant; until now it only had
+ * to be contained, and became the chosen chord's root in 38% of 362 logged
+ * gestures, journal reference/INTERACTION_MODES.md). Below D3 a single held
+ * note prefers the chords with it as root, then those with it as bass (a
+ * slash chord), then any containing it; the model chooses within the first
+ * tier that has a candidate. D3: in pianists' voicings (the voicing database)
+ * the lowest note is the root 41-56% of the time below it, at chance level
+ * (32-36%) from D3 up. Always on, no control (user: no more clutter in the
+ * UI); bassAsRoot exists for the tests.
+ */
+const BASS_ROOT_BELOW = 50;  // D3
+let bassAsRoot = true;
+
+/** The tier of `compatible` a lone low note selects: {tier, chords} */
+function bassRootTier(compatible, held) {
+  if (!bassAsRoot || held.length !== 1 || held[0] >= BASS_ROOT_BELOW) return { tier: null, chords: compatible };
+  const pc = held[0] % 12;
+  const asRoot = compatible.filter(c => c.chord.root === pc);
+  if (asRoot.length) return { tier: 'root', chords: asRoot };
+  const asBass = compatible.filter(c => chordBassPc(c.chord) === pc);
+  if (asBass.length) return { tier: 'bass', chords: asBass };
+  return { tier: 'any', chords: compatible };
 }
 
 function pickCompatible(candidates, held, greedy, fit = null) {
@@ -2574,7 +2659,8 @@ function pickCompatible(candidates, held, greedy, fit = null) {
     chord, rank, overlap: chord.pitchClasses.filter(pc => need.has(pc)).length,
   }));
   const bestOverlap = Math.max(...scored.map(c => c.overlap));
-  const compatible = scored.filter(c => c.overlap === bestOverlap);
+  const { tier: bassTier, chords: compatible } =
+    bassRootTier(scored.filter(c => c.overlap === bestOverlap), held);
   if (!compatible.length) return null;
   // The voicing fit, if any compatible chord can be completed (else ignored)
   const fitOf = c => (fit && fit.get(c.chord.symbol)) || 0;
@@ -2586,15 +2672,15 @@ function pickCompatible(candidates, held, greedy, fit = null) {
   if (greedy || !(temperature > 0)) {
     // the most probable (sorted), with the fit: the largest p * fit
     const best = fitted ? pool.reduce((a, b) => (weightOf(b, 1) > weightOf(a, 1) ? b : a)) : pool[0];
-    return { ...best, compatible, fitted };
+    return { ...best, compatible, fitted, bassTier };
   }
   const weights = pool.map(c => weightOf(c, temperature));
   let r = Math.random() * weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < pool.length; i++) {
     r -= weights[i];
-    if (r <= 0) return { ...pool[i], compatible, fitted };
+    if (r <= 0) return { ...pool[i], compatible, fitted, bassTier };
   }
-  return { ...pool[pool.length - 1], compatible, fitted };
+  return { ...pool[pool.length - 1], compatible, fitted, bassTier };
 }
 
 
@@ -4343,7 +4429,9 @@ function selectMIDIInterface(name) {
     const data = e.message.data;
     if ((data[0] & 0xF0) === 0xB0) logPedal(data[1], data[2]);
     // The Disklavier's pedals are only logged, not used (2026-12-15, user: "only the auxiliary pedal
-    // counts"; they move the hammers and dampers): the pedal board does their job (onFootPedalReport)
+    // counts"; they move the hammers and dampers): the pedal board does their job (onFootPedalReport).
+    // Another keyboard's left pedal (CC 67, e.g. the Kawai) acts as the board's left pedal (2026-12-16)
+    if ((data[0] & 0xF0) === 0xB0 && data[1] === AGENT_PEDAL_CC) onKeyboardSoftPedal(name, data[2]);
   });
   if (MIDI_MONITOR) {
     curInterface.addListener('midimessage', e => logMidiMessage(e.message.data));
@@ -4570,6 +4658,7 @@ async function initializeMIDIReader(visual_arg) {
     controlsToggle.textContent =
       footer.classList.contains('collapsed') ? 'Controls ▾' : 'Controls ▴';
     controlsToggle.blur();  // so space keeps triggering chords, not this button
+    syncModeOptions();
     window.dispatchEvent(new Event('resize'));  // let the piano roll re-fit
   });
   songSearchInput = document.getElementById('song-search-input');
@@ -4601,6 +4690,8 @@ async function initializeMIDIReader(visual_arg) {
     updateChordTimingInfo();
     chordTimingSelect.blur();
   });
+  inputModeOption = chordTimingSelect.querySelector('option[value="input"]');
+  syncModeOptions();
   voicingBrowserChordSelect = document.getElementById('voicing-browser-chord-select');
   voicingBrowserChordSelect.addEventListener('change', onVoicingBrowserChordSelected);
   voicingBrowserChordSelect.addEventListener('keydown', onVoicingBrowserKeydown);

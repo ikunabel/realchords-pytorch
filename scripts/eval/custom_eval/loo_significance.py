@@ -10,6 +10,9 @@ everywhere -- GT is the target, not the maximum (journal/reference/METRICS.md):
 
     note-in-chord, chord complexity, chord duration entropy   |model - GT|
     sync EMD, root-motion EMD, chord-placement TV    already distances to GT
+    melody-density coupling                          |rho(model) - rho(GT)|  (added 2026-12-16, user: "yeah you
+        can add that"; Spearman over windows between melody onsets per bar and chord changes per bar,
+        scripts/eval/melody_density_vs_changes.py)
 
 damage = distance(held-out) - distance(full); positive means holding C out hurt on C.
 
@@ -30,7 +33,10 @@ Within one stage every model was scored on the same windows, so no truncation is
 GAPT Hooktheory run has 1,024 windows, the MLE one 2,785; each stage uses its own GT).
 
 Usage:
-    python scripts/eval/custom_eval/loo_significance.py
+    python scripts/eval/custom_eval/loo_significance.py [--gapt_dir logs/custom_eval/gapt_loo_ownrewards_all]
+
+--gapt_dir picks the GAPT grid (default: the shared-reward grid gapt_loo; the own-reward grid is the
+consistent design, user 2026-11-27, journal/experiments/SHARED_REWARD_MODELS.md).
 """
 from __future__ import annotations
 
@@ -48,6 +54,9 @@ from scipy.stats import ttest_ind, wasserstein_distance
 sys.path.insert(0, str(Path(__file__).parent))
 from chord_placement import BAR_EXCLUDED, _vocab_maps, keep_rows, profile, tv  # noqa: E402
 from fifths_motion import step_sequence  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from melody_density_vs_changes import density_coupling  # noqa: E402
 
 from realchords.dataset.hooktheory_tokenizer import HooktheoryTokenizer
 
@@ -67,7 +76,20 @@ METRICS = [
     ("sync EMD", "means", "sync_emd_vs_gt", "direct", set()),
     ("root-motion EMD", "computed", None, "direct", set()),
     ("chord placement TV", "computed", None, "direct", set(BAR_EXCLUDED)),
+    ("melody-density coupling", "computed", None, "abs", set()),
 ]
+
+
+def add_stage_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--gapt_dir", type=Path, default=STAGES["GAPT"],
+                    help="GAPT evaluation grid (default %(default)s; own reward models: "
+                         "logs/custom_eval/gapt_loo_ownrewards_all)")
+    ap.add_argument("--mle_dir", type=Path, default=STAGES["MLE"])
+
+
+def set_stages(args) -> None:
+    STAGES["GAPT"], STAGES["MLE"] = args.gapt_dir, args.mle_dir
+    print(f"GAPT grid: {STAGES['GAPT']}, MLE grid: {STAGES['MLE']}")
 
 
 def _cells(corpus):
@@ -88,8 +110,9 @@ def _computed_values(stage_dir: Path, corpus: str, labels=None) -> dict:
     gt_path = base / "gt" / "gt.pt"
     gt_steps = step_sequence(gt_path, i2n, n_rows)
     gt_prof = profile(gt_path, rows, events, pads, bar_ok)
-    out = {"gt": {}, "models": {}}
     labels = labels or _cells(corpus)["full"] + _cells(corpus)["held"]
+    coupling = density_coupling(gt_path, {l: base / "models" / l / "preds.pt" for l in labels}, tok)
+    out = {"gt": {"melody-density coupling": coupling["gt"]}, "models": {}}
     for label in labels:
         p = base / "models" / label / "preds.pt"
         prof = profile(p, rows, events, pads, bar_ok)
@@ -98,6 +121,7 @@ def _computed_values(stage_dir: Path, corpus: str, labels=None) -> dict:
                                                           step_sequence(p, i2n, n_rows))),
             "chord placement TV": (tv(prof["bar_share"], gt_prof["bar_share"])
                                    if bar_ok else None),
+            "melody-density coupling": coupling[label],
         }
     return out
 
@@ -130,7 +154,9 @@ def main() -> None:
     ap.add_argument("--draws", type=int, default=200_000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", type=Path, default=Path("logs/custom_eval/loo_significance.json"))
+    add_stage_args(ap)
     args = ap.parse_args()
+    set_stages(args)
     rng = np.random.default_rng(args.seed)
 
     results = {}

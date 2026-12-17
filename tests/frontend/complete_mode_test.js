@@ -130,6 +130,7 @@ vm.runInContext(`
   chordTimingSelect = { value: 'complete' };
   chordTimingInfo = { textContent: '' };
   agentGateCheck = { checked: true };
+  bassAsRoot = false;  // the root rule is tested on its own (7e, pickCompatible tiers)
   temperatureInput = { valueAsNumber: 0 };
   voicingTemperatureInput = { valueAsNumber: 0 };  // the most common fitting voicing
   modelSelect = { value: 'GAPT' };
@@ -321,8 +322,49 @@ const check = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); 
   check('pedal board: each pedal logged as foot-left / foot-middle / foot-right, 127 / 0',
     footLog.length === 12 && footLog.slice(0, 2).map(p => p.cc + ':' + p.value).join() === 'foot-left:127,foot-right:127' &&
     footLog.every(p => ['foot-left', 'foot-middle', 'foot-right'].includes(p.cc)));
+  // 7d. A digital piano's left pedal (CC 67, 2026-12-16) acts as the board's left pedal; the Disklavier's does not.
+  // Board and keyboard count as one left pedal (down while either is down); hysteresis 40 / 20.
+  run(`leftPedalSources.board = false; leftPedalSources.keyboard = false; setAgentGate(false);
+       footGateHeld = false; footPedalState = [false, false, false]; footPedalActive = null;`);
+  const kb = (name, v) => run(`onKeyboardSoftPedal(${JSON.stringify(name)}, ${v})`);
+  kb('Disklavier ENSPIRE', 127); const k1 = run('agentGateHeld');
+  kb('Disklavier ENSPIRE', 0);
+  kb('KAWAI USB MIDI', 127); const k2 = run('agentGateHeld');
+  kb('KAWAI USB MIDI', 30); const k3 = run('agentGateHeld');          // between off and on: stays down
+  foot(1, 0, 0); kb('KAWAI USB MIDI', 0); const k4 = run('agentGateHeld');  // board left still down
+  foot(0, 0, 0); const k5 = run('agentGateHeld');
+  foot(0, 0, 1); kb('KAWAI USB MIDI', 127); const k6 = run('footGateHeld');  // right held: left ignored
+  kb('KAWAI USB MIDI', 0); foot(0, 0, 0);
+  pedalCalls.splice(0);
+  check('keyboard left pedal: Disklavier ignored, other keyboards act as the board\'s left pedal (with hysteresis)',
+    !k1 && k2 && k3);
+  check('keyboard + board left pedal count as one; ignored while the right pedal is held',
+    k4 && !k5 && !k6);
   run(`spaceDown = __sd; spaceUp = __su; triggerScheduledChord = __tr; releaseTriggeredChord = __rl;
-       setAgentGate(false); footGateHeld = false; footPedalState = [false, false, false]; footPedalActive = null;`);
+       setAgentGate(false); footGateHeld = false; footPedalState = [false, false, false]; footPedalActive = null;
+       leftPedalSources.board = false; leftPedalSources.keyboard = false;`);
+  // 7e. A lone low note as root, then bass (2026-12-16): below D3 (50) the chords with the note as root come first,
+  // then with it as bass (slash), then any; from D3 up and with the box off, any containing chord.
+  const cands = JSON.stringify([
+    { symbol: 'C', root: 0, pitchClasses: [0, 4, 7], prob: 0.5 },
+    { symbol: 'Em', root: 4, pitchClasses: [4, 7, 11], prob: 0.2 },
+    { symbol: 'G', root: 7, pitchClasses: [7, 11, 2], prob: 0.1 },
+    { symbol: 'C/G', root: 0, pitchClasses: [0, 4, 7], prob: 0.05 },
+    { symbol: 'Am', root: 9, pitchClasses: [9, 0, 4], prob: 0.15 }]);
+  const pickTier = (held, on) => run(`bassAsRoot = ${on};
+    (() => { const p = pickCompatible(${cands}, ${JSON.stringify(held)}, true); return p.chord.symbol + ':' + p.bassTier; })()`);
+  const noG = JSON.stringify(JSON.parse(cands).filter(c => c.symbol !== 'G'));
+  const pickNoG = held => run(`bassAsRoot = true;
+    (() => { const p = pickCompatible(${noG}, ${JSON.stringify(held)}, true); return p.chord.symbol + ':' + p.bassTier; })()`);
+  const pickNoGorSlash = held => run(`bassAsRoot = true;
+    (() => { const p = pickCompatible(${JSON.stringify(JSON.parse(cands).filter(c => !['G', 'C/G'].includes(c.symbol)))},
+      ${JSON.stringify(held)}, true); return p.chord.symbol + ':' + p.bassTier; })()`);
+  check('low single note: G2 -> G (root), G3 -> C (any containing), rule off -> C',
+    pickTier([43], true) === 'G:root' && pickTier([55], true) === 'C:null' && pickTier([43], false) === 'C:null');
+  check('low single note: no G-rooted chord -> C/G (bass), neither -> most probable containing (any)',
+    pickNoG([43]) === 'C/G:bass' && pickNoGorSlash([43]) === 'C:any');
+  check('low single note: two held notes are not affected', pickTier([43, 47], true) === 'Em:null');
+  run('bassAsRoot = false');
   // 8. Gate switched off (checkbox unchecked): agent always in
   run('agentGateCheck.checked = false');
   down(60); down(64); await advance(100);

@@ -11,11 +11,11 @@ sd_D = sd of the distances of all full and held-out models on D, so it does not 
 labelling. Specificity of C = M[C, C] - mean over D != C of M[C, D]; the subtraction removes that
 mix's general change. T = mean specificity over corpora. Null: the diagonal is not special, so
 which test corpus belongs to which mix is arbitrary. Exact test over all permutations of the
-corpora (5,040 for 7, 720 for 6); two-sided. Holm across the 12 metric x stage tests.
+corpora (5,040 for 7, 720 for 6); two-sided. Holm across the metric x stage tests (14 since 2026-12-16).
 
 Q2, direct effect: are models trained on all seven closer to real music than Hooktheory-only?
   (b) on the other corpora: the pooled stratified permutation test of loo_significance.py,
-      Holm across 12.
+      Holm across 14.
   (a) on Hooktheory's own test set: descriptive, mean difference with a Welch 95% CI; a single
       corpus with 3 vs 3 models cannot go below p = 0.1 in a permutation test.
 
@@ -36,8 +36,8 @@ import numpy as np
 from scipy import stats
 
 sys.path.insert(0, str(Path(__file__).parent))
-from loo_significance import (CORPORA, METRICS, SEEDS, SHORT, STAGES, _computed_values, holm,  # noqa: E402
-                              pooled_permutation)
+from loo_significance import (CORPORA, METRICS, SEEDS, SHORT, STAGES, _computed_values, add_stage_args,  # noqa: E402
+                              holm, pooled_permutation, set_stages)
 
 
 def all_labels():
@@ -49,7 +49,15 @@ def all_labels():
 def load_distances(cache: Path) -> dict:
     """{stage: {metric: {test corpus: {label: distance to GT}}}}."""
     if cache.exists():
-        return json.loads(cache.read_text())
+        cached = json.loads(cache.read_text())
+        # reuse only a cache with every current metric (melody-density coupling added 2026-12-16)
+        # and computed from the same grids (--gapt_dir / --mle_dir)
+        grids = {stage: str(d) for stage, d in STAGES.items()}
+        if (all(m[0] in cached.get(stage, {}) for stage in STAGES for m in METRICS)
+                and cached.get("_grids", grids) == grids):
+            cached.pop("_grids", None)
+            return cached
+        print(f"{cache} lacks a current metric or is from other grids; recomputing")
     out = {stage: {m[0]: {} for m in METRICS} for stage in STAGES}
     for stage, stage_dir in STAGES.items():
         for corpus in CORPORA:
@@ -68,7 +76,7 @@ def load_distances(cache: Path) -> dict:
                                             for l, v in vals.items()}
             print(f"  [{stage}] {SHORT[corpus]} done", flush=True)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(out, indent=2))
+    cache.write_text(json.dumps({**out, "_grids": {stage: str(d) for stage, d in STAGES.items()}}, indent=2))
     return out
 
 
@@ -120,7 +128,9 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("logs/custom_eval/loo_specificity.json"))
     ap.add_argument("--draws", type=int, default=200_000)
     ap.add_argument("--seed", type=int, default=0)
+    add_stage_args(ap)
     args = ap.parse_args()
+    set_stages(args)
     rng = np.random.default_rng(args.seed)
     D = load_distances(args.values)
 
