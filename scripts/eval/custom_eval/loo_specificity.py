@@ -11,11 +11,11 @@ sd_D = sd of the distances of all full and held-out models on D, so it does not 
 labelling. Specificity of C = M[C, C] - mean over D != C of M[C, D]; the subtraction removes that
 mix's general change. T = mean specificity over corpora. Null: the diagonal is not special, so
 which test corpus belongs to which mix is arbitrary. Exact test over all permutations of the
-corpora (5,040 for 7, 720 for 6); two-sided. Holm across the metric x stage tests (14 since 2026-12-16).
+corpora (5,040 for 7, 720 for 6); two-sided. Holm across the metric x stage tests (12: six metrics x two stages, since 2026-12-22).
 
 Q2, direct effect: are models trained on all seven closer to real music than Hooktheory-only?
   (b) on the other corpora: the pooled stratified permutation test of loo_significance.py,
-      Holm across 14.
+      Holm across 12.
   (a) on Hooktheory's own test set: descriptive, mean difference with a Welch 95% CI; a single
       corpus with 3 vs 3 models cannot go below p = 0.1 in a permutation test.
 

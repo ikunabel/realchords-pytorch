@@ -9,7 +9,10 @@ Every metric is turned into a distance from ground truth, so "worse" means the s
 everywhere -- GT is the target, not the maximum (journal/reference/METRICS.md):
 
     note-in-chord, chord complexity, chord duration entropy   |model - GT|
-    sync EMD, root-motion EMD, chord-placement TV    already distances to GT
+    sync EMD, chord-placement TV                     already distances to GT
+    (root-motion EMD removed 2026-12-22, user: "I don't believe in it": its circle-of-fifths cost treats thirds as
+    far, and it cannot see which chord is the tonic, how long a chord is held or where it arrives;
+    journal/reference/METRICS.md, "Root motion on the line of fifths")
     melody-density coupling                          |rho(model) - rho(GT)|  (added 2026-12-16, user: "yeah you
         can add that"; Spearman over windows between melody onsets per bar and chord changes per bar,
         scripts/eval/melody_density_vs_changes.py)
@@ -49,11 +52,10 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from scipy.stats import ttest_ind, wasserstein_distance
+from scipy.stats import ttest_ind
 
 sys.path.insert(0, str(Path(__file__).parent))
 from chord_placement import BAR_EXCLUDED, _vocab_maps, keep_rows, profile, tv  # noqa: E402
-from fifths_motion import step_sequence  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from melody_density_vs_changes import density_coupling  # noqa: E402
@@ -74,7 +76,6 @@ METRICS = [
     ("chord complexity", "means", "chord_complexity_mean", "abs", set()),
     ("chord duration entropy", "means", "chord_duration_entropy", "abs", set()),
     ("sync EMD", "means", "sync_emd_vs_gt", "direct", set()),
-    ("root-motion EMD", "computed", None, "direct", set()),
     ("chord placement TV", "computed", None, "direct", set(BAR_EXCLUDED)),
     ("melody-density coupling", "computed", None, "abs", set()),
 ]
@@ -108,7 +109,6 @@ def _computed_values(stage_dir: Path, corpus: str, labels=None) -> dict:
     rows, _ = keep_rows(base / "metadata.jsonl", n_rows)
     bar_ok = corpus not in BAR_EXCLUDED
     gt_path = base / "gt" / "gt.pt"
-    gt_steps = step_sequence(gt_path, i2n, n_rows)
     gt_prof = profile(gt_path, rows, events, pads, bar_ok)
     labels = labels or _cells(corpus)["full"] + _cells(corpus)["held"]
     coupling = density_coupling(gt_path, {l: base / "models" / l / "preds.pt" for l in labels}, tok)
@@ -117,8 +117,6 @@ def _computed_values(stage_dir: Path, corpus: str, labels=None) -> dict:
         p = base / "models" / label / "preds.pt"
         prof = profile(p, rows, events, pads, bar_ok)
         out["models"][label] = {
-            "root-motion EMD": float(wasserstein_distance(gt_steps,
-                                                          step_sequence(p, i2n, n_rows))),
             "chord placement TV": (tv(prof["bar_share"], gt_prof["bar_share"])
                                    if bar_ok else None),
             "melody-density coupling": coupling[label],
